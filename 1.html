@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Aurora 搭建器 v3</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--bg:#0b0b12;--pn:#10101a;--cd:#161622;--in:#1c1c2a;--bd:#262638;--tx:#f0f0f8;--sb:#9698ac;--mt:#64667c;--ac:#7670ff;--ac2:#b06aff;--gd:#5cd6a0;--wn:#f5b95a;--bad:#f56473}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:14px/1.4 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+#app{display:flex;flex-direction:column;height:100%}
+header{display:flex;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--bd);background:var(--pn);flex-wrap:wrap}
+header h1{font-size:15px;margin:0 8px 0 0;background:linear-gradient(90deg,var(--ac),var(--ac2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.b{background:var(--in);color:var(--tx);border:1px solid var(--bd);border-radius:9px;padding:6px 10px;font:inherit;cursor:pointer}
+.b:active{filter:brightness(1.3)}
+.b.pri{background:linear-gradient(90deg,var(--ac),var(--ac2));border:0;font-weight:700}
+.b.dng{color:var(--bad)}
+.b.sm{padding:4px 8px;font-size:12px}
+main{flex:1;display:flex;min-height:0}
+.pane{overflow:auto;padding:10px;min-height:0}
+#left{width:220px;border-right:1px solid var(--bd);background:var(--pn)}
+#mid{flex:1;padding:0;display:flex;flex-direction:column;min-width:0}
+#right{width:300px;border-left:1px solid var(--bd);background:var(--pn)}
+h3{margin:0 0 8px;font-size:14px}h4{margin:12px 0 6px;font-size:12px;color:var(--mt);letter-spacing:1px}
+.pal{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pal .b{padding:7px 4px;font-size:13px}
+#bar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--bd);overflow-x:auto;white-space:nowrap}
+.chip{background:var(--in);color:var(--sb);border:1px solid var(--bd);border-radius:99px;padding:4px 11px;font:inherit;font-size:12px;cursor:pointer;flex:none}
+.chip.on{background:rgba(118,112,255,.2);color:var(--tx);border-color:var(--ac)}
+#scroller{flex:1;overflow:auto;padding:6px;background:radial-gradient(circle at 50% 0,#12121c,#0b0b12)}
+#wrap{position:relative}
+#stage{transform-origin:0 0;position:absolute;left:0;top:0}
+.pg{padding:12px}
+.bx{margin-bottom:12px;position:relative}
+.bh{display:flex;align-items:center;gap:10px;background:var(--cd);border:1px solid var(--bd);border-radius:12px;min-height:42px;padding:7px 12px;cursor:pointer}
+.bx.sel>.bh{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
+.bic{width:28px;height:28px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
+.tt{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:center}
+.tt b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tt small{color:var(--mt);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt{color:var(--mt);font-size:12px}
+.bdg{background:rgba(118,112,255,.2);color:var(--ac);border-radius:99px;font-size:11px;font-weight:700;padding:1px 8px}
+.chv{font-size:22px;color:var(--sb);transition:transform .2s;padding:0 6px;cursor:pointer}.chv.o{transform:rotate(90deg)}
+.cvw{margin:8px 0 0 16px;position:relative}
+.cvw:before{content:"";position:absolute;left:-10px;top:0;bottom:14px;width:2px;border-radius:9px;background:var(--ac);opacity:.45}
+.cv{position:relative;border:1px dashed #2c2c42;border-radius:10px;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:16px 16px}
+.bg{height:30px;margin-top:4px;cursor:ns-resize;touch-action:none;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(118,112,255,.10);border:1px dashed var(--ac);color:var(--ac);font-size:12px}margin-top:2px;cursor:ns-resize;touch-action:none;display:flex;align-items:center;justify-content:center}
+.bg:after{content:"↕ 按住上下拖动，调整菜单高度"}
+.bg:before{content:none}
+.bgx:after{content:"";width:46px;height:4px;border-radius:9px;background:var(--bd)}
+.addbox{width:100%;border:1px dashed var(--bd);background:none;color:var(--sb);border-radius:12px;padding:10px;font:inherit;cursor:pointer}
+.it{position:absolute;touch-action:none;cursor:move;user-select:none;-webkit-user-select:none}
+.it.sel{outline:2px solid var(--ac);outline-offset:1px;z-index:5}
+.fl{width:100%;height:100%;overflow:hidden;pointer-events:none;border-radius:12px}
+.hd{position:absolute;width:22px;height:22px;touch-action:none;transform:scale(var(--hs,1))}
+.hd:before{content:"";position:absolute;left:6px;top:6px;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid var(--ac)}
+.hd.n{left:50%;top:-11px;margin-left:-11px;cursor:ns-resize}.hd.s{left:50%;bottom:-11px;margin-left:-11px;cursor:ns-resize}
+.hd.e{right:-11px;top:50%;margin-top:-11px;cursor:ew-resize}.hd.w{left:-11px;top:50%;margin-top:-11px;cursor:ew-resize}
+.hd.ne{right:-11px;top:-11px;cursor:nesw-resize}.hd.nw{left:-11px;top:-11px;cursor:nwse-resize}
+.hd.se{right:-11px;bottom:-11px;cursor:nwse-resize}.hd.sw{left:-11px;bottom:-11px;cursor:nesw-resize}
+/* previews */
+.cd{background:var(--cd);border:1px solid var(--bd);border-radius:12px;width:100%;height:100%}
+.hr{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px}
+.pl{background:linear-gradient(90deg,var(--ac),var(--ac2));color:#fff;border-radius:10px;padding:6px 14px;font-weight:700;font-size:13px;white-space:nowrap}
+.pl.Soft{background:var(--in);color:var(--ac)}.pl.Danger{background:var(--bad)}
+.sw{width:44px;height:24px;border-radius:99px;background:#2e2e3c;position:relative;flex:none}
+.sw i{position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.sw.on{background:var(--ac)}.sw.on i{left:23px}
+.trk{height:6px;border-radius:9px;background:var(--in);margin-top:8px}.trk div{height:100%;border-radius:9px;background:linear-gradient(90deg,var(--ac),var(--ac2))}
+.vb{background:var(--in);color:var(--ac);border-radius:8px;padding:1px 9px;font-size:12px;font-weight:700}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.stp{display:flex;align-items:center;gap:6px}.stp i{width:28px;height:28px;border-radius:9px;background:var(--in);display:flex;align-items:center;justify-content:center;font-style:normal}.stp b{color:var(--ac);min-width:34px;text-align:center}
+.dvl{color:var(--ac);font-size:13px;white-space:nowrap}
+.tb{background:var(--in);border:1px solid var(--bd);border-radius:9px;padding:6px 10px;color:var(--mt);font-size:13px;min-width:90px;max-width:150px;overflow:hidden;white-space:nowrap}
+.chs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chs span{background:var(--in);color:var(--sb);border-radius:99px;padding:3px 12px;font-size:13px}.chs span.on{background:var(--ac);color:#fff}
+.pad{padding:9px 12px}
+.sec{display:flex;align-items:center;gap:8px;height:100%}.sec i{width:3px;height:12px;border-radius:9px;background:var(--ac)}.sec b{color:var(--ac);font-size:12px;letter-spacing:1px}.sec u{flex:1;height:1px;background:var(--bd)}
+.lab{display:flex;align-items:center;padding:0 14px;color:var(--sb);font-size:13px}
+.pg2{padding:11px 14px}.pg2 b{display:block;margin-bottom:3px}.sub{color:var(--sb);font-size:13px}
+.dvd{height:1px;background:var(--bd);margin-top:4px}
+.txt{padding:2px 4px;height:100%}.cd.txt{padding:11px 14px}
+.hl{display:flex;gap:10px;padding:11px 12px;border-radius:12px;height:100%}
+.hl .ic{width:24px;height:24px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:13px}
+.hl b{display:block;font-size:14px}.hl span{font-size:13px;color:var(--sb)}
+.bds{display:flex;flex-wrap:wrap;gap:6px;padding:2px}.bds span{border-radius:99px;padding:2px 11px;font-size:12px;font-weight:700;height:24px;display:flex;align-items:center}
+.sg{display:grid;gap:8px;height:100%}.sg div{background:var(--cd);border:1px solid var(--bd);border-radius:12px;text-align:center;padding-top:8px}.sg b{display:block;font-size:20px}.sg small{color:var(--mt);font-size:11px}
+.col{display:flex;flex-direction:column;height:100%}.imgw{flex:1;min-height:0;background:var(--in);border:1px solid var(--bd);overflow:hidden;display:flex;align-items:center;justify-content:center}
+.imgw img{width:100%;height:100%;display:block;pointer-events:none}
+.ph{color:var(--mt);font-size:12px;text-align:center;padding:6px}.cap{height:22px;text-align:center;color:var(--mt);font-size:12px;padding-top:4px}
+.av{display:flex;align-items:center;gap:12px;padding:0 12px}.avp{background:var(--in);border:2px solid var(--ac);overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center}.avp img{width:100%;height:100%}
+.cdb{padding:6px 10px;overflow:hidden}.cdb .cn{font-size:12px;color:var(--mt);font-weight:700;margin-bottom:4px}.cdb pre{margin:0;background:var(--in);border-radius:8px;padding:8px;font:12px/1.25 monospace;color:#c9d1e0;overflow:hidden;height:calc(100% - 26px)}
+.vw{display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--mt);font-size:12px;gap:6px}
+.fig{position:relative;width:40px;height:78px}.fig:before{content:"";position:absolute;left:11px;top:0;width:18px;height:18px;border-radius:50%;background:var(--ac)}.fig:after{content:"";position:absolute;left:5px;top:22px;width:30px;height:38px;border-radius:8px;background:var(--ac2);opacity:.8}
+.stt{display:flex;align-items:center;gap:6px;border-radius:99px;padding:3px 12px;font-size:12px;font-weight:700}.stt i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.dash{border:1px dashed var(--bd);border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--mt);font-size:12px;height:100%}
+/* inspector */
+.f{display:block;margin-bottom:8px}.f>span{display:block;font-size:12px;color:var(--sb);margin-bottom:3px}
+.f.chk{display:flex;align-items:center;gap:8px}.f.chk>span{margin:0}
+input[type=text],input[type=number],input:not([type]),select,textarea{width:100%;background:var(--in);border:1px solid var(--bd);border-radius:8px;color:var(--tx);padding:7px 9px;font:inherit;font-size:13px}
+textarea{resize:vertical}.mono{font-family:monospace;font-size:12px}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--ac)}
+.g4{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.vbar{position:sticky;top:-10px;background:var(--pn);padding:6px 0;margin-bottom:6px;z-index:3;display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--bd)}
+.vbar small{width:100%;color:var(--mt);font-size:11px}
+.cpk{width:36px!important;padding:0!important;height:32px;flex:none}
+.cr{display:flex;gap:6px}
+.hint{color:var(--mt);font-size:12px;line-height:1.5}
+#nav{display:none;border-top:1px solid var(--bd);background:var(--pn)}#nav button{flex:1;background:none;border:0;color:var(--sb);padding:9px;font:inherit}#nav button.on{color:var(--ac);font-weight:700}
+#modal{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:50;padding:10px}
+#modal.on{display:flex}#mbox{background:var(--pn);border:1px solid var(--bd);border-radius:14px;width:min(900px,100%);max-height:100%;display:flex;flex-direction:column;padding:12px;gap:8px}
+#mbox textarea{flex:1;min-height:200px;font-family:monospace;font-size:12px;white-space:pre;overflow:auto}
+#toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:#222236;border:1px solid var(--ac);border-radius:99px;padding:7px 16px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:60}#toast.on{opacity:1}
+@media(max-width:1000px){.pane{display:none;width:100%!important;flex:1}body[data-p=left] #left,body[data-p=mid] #mid,body[data-p=right] #right{display:block}body[data-p=mid] #mid{display:flex}#nav{display:flex}#mid{width:100%}}
+</style></head><body data-p="mid">
+<div id="app">
+<header><h1>Aurora 搭建器</h1>
+<button class="b sm" data-act="undo">↶ 撤销</button><button class="b sm" data-act="demo">示例</button><button class="b sm dng" data-act="clear">清空</button>
+<button class="b sm" data-act="exp">导出工程</button><button class="b sm" data-act="imp">导入工程</button>
+<span style="flex:1"></span><button class="b pri" data-act="gen">生成代码</button></header>
+<main>
+<div class="pane" id="left"><button class="b pri" style="width:100%" data-act="addbox">＋ 下拉菜单</button>
+<p class="hint">先建下拉菜单，再点下面的组件放进去。组件在菜单里可随意拖动、缩放。</p><div id="palette"></div></div>
+<div class="pane" id="mid"><div id="bar"></div><div id="scroller"><div id="wrap"><div id="stage"></div></div></div></div>
+<div class="pane" id="right"><div id="insp"></div></div>
+</main>
+<div id="nav"><button data-pane="left">组件</button><button data-pane="mid" class="on">画布</button><button data-pane="right">属性</button></div>
+</div>
+<div id="modal"><div id="mbox"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+<b>生成代码</b><select id="gmode" style="width:auto"><option value="alone">独立运行（getgenv().AuroraLib）</option><option value="embed">嵌入库文件（放 return Library 上一行）</option><option value="ext">外链库（loadstring）</option></select>
+<input id="gurl" placeholder="库的 raw 链接" style="flex:1;min-width:140px;display:none"><span style="flex:1"></span>
+<button class="b sm" id="gcopy">复制</button><button class="b sm" id="gdl">下载 .lua</button><button class="b sm" id="gclose">关闭</button></div>
+<div class="hint" id="gtip"></div><textarea id="gout" readonly></textarea></div></div>
+<div id="toast"></div>
+<datalist id="cols"><option>Accent</option><option>Accent2</option><option>Good</option><option>Warn</option><option>Bad</option><option>Info</option><option>Success</option><option>Warning</option><option>Danger</option><option>Text</option><option>SubText</option><option>Muted</option></datalist>
+<script>
+const $=s=>document.querySelector(s);
+const uid=()=>Math.random().toString(36).slice(2,8);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const lines=s=>String(s||'').split('\n').map(x=>x.trim()).filter(Boolean);
+const KEY='aurora_b3';
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1600)}
+/* ---------- variables ---------- */
+const VARS=[['username','用户名','xiaokonghub'],['displayname','显示名','小空'],['userid','UserId','123456789'],['hwid','HWID','A1B2C3D4-E5F6-7890'],['accountage','账号天数','1024'],['gamename','游戏名','Blox Fruits'],['placeid','PlaceId','2753915549'],['jobid','服务器ID','a1b2c3d4-0000'],['players','在线人数','12'],['executor','执行器','Delta'],['device','设备','手机/平板'],['date','日期',new Date().toISOString().slice(0,10)],['time','时间','12:00:00'],['fps','FPS','60'],['ping','延迟ms','32'],['health','血量','100'],['maxhealth','最大血量','100'],['walkspeed','移速','16'],['jump','跳跃力','50'],['pos','坐标','0, 5, 0'],['state','人物状态','Running']];
+const SAMPLE={};VARS.forEach(v=>SAMPLE[v[0]]=v[2]);
+const sv=s=>String(s).replace(/\{([a-z]+)\}/g,(m,k)=>SAMPLE[k]!==undefined?SAMPLE[k]:m);
+const T=s=>sv(esc(s)).replace(/\\n|\n/g,'<br>');
+const TOK={Accent:'#7670ff',Accent2:'#b06aff',Good:'#5cd6a0',Warn:'#f5b95a',Bad:'#f56473',Info:'#7670ff',Success:'#5cd6a0',Warning:'#f5b95a',Danger:'#f56473',Error:'#f56473',Text:'#f0f0f8',SubText:'#9698ac',Muted:'#64667c'};
+const colr=(s,d)=>{s=String(s||'').trim();if(/^#[0-9a-f]{6}$/i.test(s))return s;return TOK[s]||d};
+const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return `rgba(${n>>16},${(n>>8)&255},${n&255},${a})`};
+function richH(s){s=esc(s);['b','i','u','s'].forEach(t=>{s=s.split('['+t+']').join('<'+t+'>').split('[/'+t+']').join('</'+t+'>')});s=s.split('[br]').join('<br>');s=s.replace(/\[c=([#\w]+)\]/g,(m,c)=>`<span style="color:${colr(c,'inherit')}">`).split('[/c]').join('</span>');s=s.replace(/\[size=(\d+)\]/g,'<span style="font-size:$1px">').split('[/size]').join('</span>');return sv(s).replace(/\n/g,'<br>')}
+/* ---------- components ---------- */
+const AL=['Left','Center','Right'],STY=['Accent','Soft','Danger'],ST=['Good','Warn','Bad','Info'];
+const COMP={
+section:{n:'小标题',g:'基础',w:.98,h:28,d:{name:'小标题'},f:[['name','标题','text']]},
+label:{n:'标签',g:'基础',w:.98,h:36,d:{text:'一行说明文字'},f:[['text','文字','text']]},
+paragraph:{n:'段落',g:'基础',w:.98,h:90,d:{title:'标题',content:'这里是一段说明。\n可以换行。'},f:[['title','标题','text'],['content','内容（回车=换行）','area']]},
+divider:{n:'分割线',g:'基础',w:.98,h:9,d:{},f:[]},
+text:{n:'文字',g:'基础',w:.98,h:32,d:{text:'你好，{displayname}',size:16,color:'',font:'Bold',align:'Left',gradient:false,card:false},f:[['text','文字','area'],['size','字号','num'],['color','颜色','col'],['font','字体','sel',['Round','Bold','Regular','Code']],['align','对齐','sel',AL],['gradient','渐变字','chk'],['card','卡片底','chk']]},
+richtext:{n:'富文本',g:'基础',w:.98,h:70,d:{text:'[b]粗体[/b] [c=Accent]彩色[/c] [i]斜体[/i][br]第二行',size:13,align:'Left',card:true,color:''},f:[['text','内容（[b][i][u][s][c=颜色][size=n][br]）','area'],['size','字号','num'],['align','对齐','sel',AL],['color','默认颜色','col'],['card','卡片底','chk']]},
+highlight:{n:'高亮提示',g:'基础',w:.98,h:62,d:{title:'提示',text:'重要内容放这里',type:'Info',icon:''},f:[['title','标题','text'],['text','内容','area'],['type','类型','sel',['Info','Success','Warning','Danger']],['icon','图标字符（可空）','text']]},
+badge:{n:'徽章',g:'基础',w:.98,h:30,d:{items:'新\n热门|Good\n测试|Warn'},f:[['items','每行一个，可写 文字|颜色','area']]},
+stat:{n:'数据磁贴',g:'基础',w:.98,h:62,d:{items:'FPS|{fps}|Good\n延迟|{ping}ms|Accent\n人数|{players}|Warn',cols:3},f:[['items','每行：标签|值|颜色','area'],['cols','列数','num']]},
+info:{n:'我的信息',g:'基础',w:.98,h:136,d:{title:'我的信息',v_username:true,v_displayname:true,v_userid:true,v_hwid:true,v_gamename:true},f:[['title','标题','text']].concat(VARS.map(v=>['v_'+v[0],v[1],'chk']))},
+button:{n:'按钮',g:'输入',w:.98,h:46,d:{name:'按钮',desc:'',btn:'执行',style:'Accent',cb:'print("clicked")'},f:[['name','名称','text'],['desc','说明','text'],['btn','按钮文字','text'],['style','样式','sel',STY],['cb','点击时执行的 Lua','code']]},
+toggle:{n:'开关',g:'输入',w:.98,h:46,d:{name:'开关',desc:'',def:false,flag:'',cb:'print(value)'},f:[['name','名称','text'],['desc','说明','text'],['def','默认开启','chk'],['flag','Flag（可空）','text'],['cb','变化时执行（参数 value）','code']]},
+slider:{n:'滑块',g:'输入',w:.98,h:60,d:{name:'滑块',min:0,max:100,def:50,inc:1,suffix:'',flag:'',cb:'print(value)'},f:[['name','名称','text'],['min','最小','num'],['max','最大','num'],['def','默认','num'],['inc','步进','num'],['suffix','后缀','text'],['flag','Flag','text'],['cb','变化时执行（参数 value）','code']]},
+stepper:{n:'步进器',g:'输入',w:.98,h:46,d:{name:'步进器',desc:'',min:0,max:100,def:10,step:1,suffix:'',flag:'',cb:'print(value)'},f:[['name','名称','text'],['desc','说明','text'],['min','最小','num'],['max','最大','num'],['def','默认','num'],['step','步长','num'],['suffix','后缀','text'],['flag','Flag','text'],['cb','变化时执行','code']]},
+dropdown:{n:'下拉选择',g:'输入',w:.98,h:46,ex:130,d:{name:'选择',desc:'',options:'选项一\n选项二\n选项三',def:'选项一',multi:false,search:false,placeholder:'',flag:'',cb:'print(value)'},f:[['name','名称','text'],['desc','说明','text'],['options','选项（每行一个）','area'],['def','默认（多选用逗号分隔）','text'],['multi','多选','chk'],['search','带搜索','chk'],['placeholder','占位文字','text'],['flag','Flag','text'],['cb','变化时执行','code']]},
+chips:{n:'标签选择',g:'输入',w:.98,h:84,d:{name:'标签选择',options:'A\nB\nC',def:'A',multi:false,flag:'',cb:'print(value)'},f:[['name','名称','text'],['options','选项（每行一个）','area'],['def','默认','text'],['multi','多选','chk'],['flag','Flag','text'],['cb','变化时执行','code']]},
+textbox:{n:'输入框',g:'输入',w:.98,h:46,d:{name:'输入框',desc:'',def:'',placeholder:'输入…',numeric:false,maxlen:'',flag:'',cb:'print(value)'},f:[['name','名称','text'],['desc','说明','text'],['def','默认值','text'],['placeholder','占位文字','text'],['numeric','只能数字','chk'],['maxlen','最大长度','num'],['flag','Flag','text'],['cb','提交时执行','code']]},
+keybind:{n:'按键绑定',g:'输入',w:.98,h:46,d:{name:'按键',desc:'',def:'F',mode:'Press',flag:'',cb:'print(value)'},f:[['name','名称','text'],['desc','说明','text'],['def','默认按键名','text'],['mode','模式','sel',['Press','Toggle','Hold']],['flag','Flag','text'],['cb','触发时执行','code']]},
+colorpicker:{n:'取色器',g:'输入',w:.98,h:46,ex:170,d:{name:'颜色',desc:'',def:'#7670ff',flag:'',cb:'print(value)'},f:[['name','名称','text'],['desc','说明','text'],['def','默认色 #RRGGBB','text'],['flag','Flag','text'],['cb','变化时执行','code']]},
+progress:{n:'进度条',g:'展示',w:.98,h:54,d:{name:'进度',min:0,max:100,def:60},f:[['name','名称','text'],['min','最小','num'],['max','最大','num'],['def','当前值','num']]},
+status:{n:'状态标签',g:'展示',w:.98,h:44,d:{name:'状态',text:'运行中',status:'Good'},f:[['name','名称','text'],['text','状态文字','text'],['status','颜色','sel',ST]]},
+image:{n:'图片',g:'展示',w:.6,h:170,d:{mode:'cover',val:'',fit:'Crop',radius:12,caption:'',lock:true},f:[]},
+avatar:{n:'头像卡',g:'展示',w:.6,h:78,d:{val:'',name:'',desc:'',mode:'Head'},f:[]},
+code:{n:'代码框',g:'展示',w:.98,h:120,d:{name:'Lua',code:'print("hello")\nlocal x = 1',lang:'lua',copy:true},f:[['name','标题','text'],['code','代码','code'],['lang','语言','sel',['lua','text']],['copy','显示复制按钮','chk']]},
+viewer:{n:'3D 角色',g:'展示',w:.98,h:230,d:{name:'拖动旋转 · 360°',uid:'',auto:true},f:[['name','底部文字','text'],['uid','UserId（空=自己）','num'],['auto','自动旋转','chk']]},
+custom:{n:'自定义 Lua',g:'展示',w:.98,h:80,d:{card:true,cb:'local l = Instance.new("TextLabel")\nl.Size = UDim2.fromScale(1, 1)\nl.BackgroundTransparency = 1\nl.Text = "自定义内容"\nl.TextColor3 = Color3.new(1, 1, 1)\nl.Parent = frame'},f:[['card','卡片底','chk'],['cb','Build 内容（变量 frame、tab）','code']]}
+};
+/* ---------- state ---------- */
+let S,sel=null,H=[],drag=null,lastUp=0,zoom=1,K=1,lastF=null,lastSnap=0;
+const mk=(type,x,y,w,h,p)=>({id:uid(),type,x,y,w,h,p:Object.assign({},JSON.parse(JSON.stringify(COMP[type].d)),p||{})});
+const newBox=(n)=>({id:uid(),name:'下拉菜单 '+(n||1),desc:'',icon:'',color:'',right:'',badge:'',open:true,h:160,items:[]});
+function defState(){return{win:{Title:'Aurora',Subtitle:'Personal workspace',Width:820,Height:500,Theme:'',Loading:true,LoadTime:3.4,Keybind:'RightShift',GlobalSearch:true,Settings:true},tabs:[{id:uid(),name:'主页',desc:'',boxes:[]}],cur:0}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function loadS(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.tabs&&j.tabs.length)return j}catch(e){}return null}
+function snap(){const j=JSON.stringify(S);if(H[H.length-1]!==j){H.push(j);if(H.length>60)H.shift()}}
+function snapT(){const n=Date.now();if(n-lastSnap>800)snap();lastSnap=n}
+const tab=()=>S.tabs[S.cur];
+function findBox(id){for(const t of S.tabs){const b=t.boxes.find(x=>x.id===id);if(b)return b}}
+function findItem(id){for(const b of tab().boxes){const i=b.items.find(x=>x.id===id);if(i)return{box:b,item:i}}}
+const CWpx=()=>Math.max(240,(+S.win.Width||820)-240);
+const fit=(b,it)=>{if(it.y+it.h+8>b.h)b.h=it.y+it.h+10};
+const infoH=p=>16+(p.title?24:0)+VARS.filter(v=>p['v_'+v[0]]).length*20;
+function activeBox(){const t=tab();if(sel){if(sel.t==='b'){const b=t.boxes.find(x=>x.id===sel.id);if(b)return b}else{const f=findItem(sel.id);if(f)return f.box}}return t.boxes[t.boxes.length-1]}
+function addBox(){snap();const t=tab();const b=newBox(t.boxes.length+1);t.boxes.push(b);sel={t:'b',id:b.id};all();save();setPane('mid')}
+function addComp(type){snap();const t=tab();let b=activeBox();if(!b){b=newBox(1);t.boxes.push(b)}const c=COMP[type];let y=8;b.items.forEach(i=>{y=Math.max(y,i.y+i.h+8)});
+const it=mk(type,+((1-c.w)/2).toFixed(4),y,c.w,c.h+(c.ex||0));if(type==='info')it.h=infoH(it.p);b.items.push(it);fit(b,it);sel={t:'i',id:it.id};all();save();setPane('mid');toast('已添加：'+c.n)}
+/* ---------- image resolve ---------- */
+const IC={};
+async function J(urls){let err;for(const u of urls){try{const r=await fetch(u);if(r.ok)return await r.json()}catch(e){err=e}}throw err||new Error('x')}
+const RP=(sub,path)=>[`https://${sub}.roproxy.com/${path}`,`https://${sub}.roblox.com/${path}`];
+function pidOf(s){s=String(s||'').trim();const m=s.match(/\/games\/(\d+)/)||s.match(/[?&]placeId=(\d+)/i)||s.match(/^(\d{3,})$/);return m?m[1]:null}
+async function thumb(path){const j=await J(RP('thumbnails',path));const d=j.data&&j.data[0];if(d&&d.imageUrl)return d.imageUrl;throw 0}
+async function resolveImg(m,v){v=String(v).trim();
+if(m==='asset'){const id=v.replace(/\D/g,'');return thumb(`v1/assets?assetIds=${id}&returnPolicy=PlaceHolder&size=420x420&format=Png&isCircular=false`)}
+const pid=pidOf(v);if(!pid)throw 0;
+if(m==='icon')return thumb(`v1/places/gameicons?placeIds=${pid}&returnPolicy=PlaceHolder&size=256x256&format=Png&isCircular=false`);
+const u=await J(RP('apis',`universes/v1/places/${pid}/universe`));
+const j=await J(RP('thumbnails',`v1/games/multiget/thumbnails?universeIds=${u.universeId}&countPerUniverse=1&size=768x432&format=Png&isCircular=false`));
+return j.data[0].thumbnails[0].imageUrl}
+async function resolveAv(p){let id=String(p.val).trim();if(!/^\d+$/.test(id)){const r=await fetch('https://users.roproxy.com/v1/usernames/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usernames:[id],excludeBannedUsers:true})});id=(await r.json()).data[0].id}
+const ep=p.mode==='Full'?'avatar':p.mode==='Bust'?'avatar-bust':'avatar-headshot';return thumb(`v1/users/${ep}?userIds=${id}&size=420x420&format=Png&isCircular=false`)}
+function getImg(key,fn){let c=IC[key];if(!c){c=IC[key]={s:'ld'};fn().then(u=>{c.s='ok';c.u=u;renderStage()}).catch(()=>{c.s='err';renderStage()})}return c}
+function imgL(id,im){const f=findItem(id);if(!f)return;const it=f.item;if(it.p.lock===false||!im.naturalWidth)return;const r=im.naturalHeight/im.naturalWidth;if(Math.abs((it.ratio||0)-r)<0.002)return;it.ratio=r;const capH=it.p.caption?22:0;it.h=clamp(Math.round(it.w*CWpx()*r)+capH,18,2000);fit(f.box,it);save();renderStage();renderInspector()}
+/* ---------- previews ---------- */
+const hd=(p,r)=>`<div class="cd hr"><div class="tt"><b>${T(p.name)}</b>${p.desc?`<small>${T(p.desc)}</small>`:''}</div>${r||''}</div>`;
+const defs=p=>String(p.def||'').split(/[\n,，]/).map(x=>x.trim()).filter(Boolean);
+const V={};
+V.section=it=>`<div class="sec"><i></i><b>${T(it.p.name)}</b><u></u></div>`;
+V.label=it=>`<div class="cd lab">${T(it.p.text)}</div>`;
+V.paragraph=it=>`<div class="cd pg2">${it.p.title?`<b>${T(it.p.title)}</b>`:''}<div class="sub">${T(it.p.content)}</div></div>`;
+V.divider=()=>`<div class="dvd"></div>`;
+V.text=it=>{const p=it.p;const st=`font-size:${+p.size||14}px;text-align:${String(p.align||'Left').toLowerCase()};`+(p.gradient?'background:linear-gradient(90deg,var(--ac),var(--ac2));-webkit-background-clip:text;background-clip:text;color:transparent;':`color:${colr(p.color,'var(--tx)')};`)+(p.font==='Code'?'font-family:monospace;':'font-weight:'+(p.font==='Regular'?400:700)+';');return `<div class="${p.card?'cd ':''}txt" style="${st}">${T(p.text)}</div>`};
+V.richtext=it=>{const p=it.p;return `<div class="${p.card?'cd ':''}txt" style="font-size:${+p.size||13}px;text-align:${String(p.align||'Left').toLowerCase()};color:${colr(p.color,'var(--tx)')}">${richH(p.text)}</div>`};
+V.info=it=>{const p=it.p;const rows=VARS.filter(v=>p['v_'+v[0]]).map(v=>`<div><span style="color:var(--mt)">${v[1]}</span>&nbsp;&nbsp;${esc(v[2])}</div>`).join('');return `<div class="cd pg2" style="font-size:13px">${p.title?`<b>${T(p.title)}</b>`:''}${rows}</div>`};
+V.highlight=it=>{const p=it.p;const c=colr(p.type,'#7670ff');const g={Info:'i',Success:'✓',Warning:'!',Danger:'!'}[p.type]||'i';return `<div class="hl" style="background:${rgba(c,.14)};border:1px solid ${rgba(c,.4)}"><div class="ic" style="background:${c}">${esc(p.icon||g)}</div><div>${p.title?`<b>${T(p.title)}</b>`:''}<span>${T(p.text)}</span></div></div>`};
+V.badge=it=>`<div class="bds">${lines(it.p.items).map(l=>{const q=l.split('|');const c=colr(q[1],'#7670ff');return `<span style="background:${rgba(c,.16)};color:${c};border:1px solid ${rgba(c,.4)}">${T(q[0])}</span>`}).join('')}</div>`;
+V.stat=it=>{const a=lines(it.p.items).map(l=>l.split('|'));const c=clamp(+it.p.cols||3,1,6);return `<div class="sg" style="grid-template-columns:repeat(${c},1fr)">${a.map(q=>`<div><b style="color:${colr(q[2],'#7670ff')}">${T(q[1]||'-')}</b><small>${T(q[0]||'')}</small></div>`).join('')}</div>`};
+V.button=it=>hd(it.p,`<span class="pl ${it.p.style}">${T(it.p.btn)}</span>`);
+V.toggle=it=>hd(it.p,`<span class="sw ${it.p.def?'on':''}"><i></i></span>`);
+V.slider=it=>{const p=it.p;const mn=+p.min||0,mx=+p.max||100,v=+p.def||0;const pc=clamp((v-mn)/Math.max(mx-mn,1e-9)*100,0,100);return `<div class="cd pad"><div class="row"><b>${T(p.name)}</b><span class="vb">${v}${esc(p.suffix)}</span></div><div class="trk"><div style="width:${pc}%"></div></div></div>`};
+V.stepper=it=>hd(it.p,`<span class="stp"><i>−</i><b>${esc(it.p.def)}${esc(it.p.suffix)}</b><i>+</i></span>`);
+const xh=(p,r,body)=>`<div style="height:46px">${hd(p,r)}</div><div class="cd" style="margin-top:6px;height:calc(100% - 52px);padding:6px;overflow:hidden">${body}</div>`;
+V.dropdown=it=>{const p=it.p,d=defs(p);return xh(p,`<span class="dvl">${esc(d.join(', ')||p.placeholder||'请选择')} ›</span>`,lines(p.options).map(o=>`<div style="padding:5px 8px;border-radius:8px;font-size:13px;${d.includes(o)?'background:rgba(118,112,255,.2);color:var(--ac)':'color:var(--sb)'}">${esc(o)}</div>`).join(''))};
+V.chips=it=>{const d=defs(it.p);return `<div class="cd pad"><b>${T(it.p.name)}</b><div class="chs">${lines(it.p.options).map(o=>`<span class="${d.includes(o)?'on':''}">${esc(o)}</span>`).join('')}</div></div>`};
+V.textbox=it=>hd(it.p,`<span class="tb">${esc(it.p.def||it.p.placeholder)}</span>`);
+V.keybind=it=>hd(it.p,`<span class="pl Soft">${esc(it.p.def||'无')}</span>`);
+V.colorpicker=it=>{const c=colr(it.p.def,'#7670ff');return xh(it.p,`<span style="display:flex;gap:8px;align-items:center"><small style="color:var(--mt)">${c}</small><i style="width:34px;height:22px;border-radius:7px;background:${c};display:block"></i></span>`,`<div style="height:100%;display:flex;flex-direction:column;gap:6px"><div style="flex:1;border-radius:8px;background:linear-gradient(0deg,#000,transparent),linear-gradient(90deg,#fff,${c})"></div><div style="height:12px;border-radius:9px;background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)"></div></div>`)};
+V.progress=it=>{const p=it.p;const mn=+p.min||0,mx=+p.max||100;const pc=clamp(((+p.def||0)-mn)/Math.max(mx-mn,1e-9)*100,0,100);return `<div class="cd pad"><div class="row"><b>${T(p.name)}</b><span style="color:var(--ac);font-size:12px;font-weight:700">${Math.round(pc)}%</span></div><div class="trk"><div style="width:${pc}%"></div></div></div>`};
+V.status=it=>{const c=colr(it.p.status,'#7670ff');return hd(it.p,`<span class="stt" style="background:${rgba(c,.16)};color:${c}"><i></i>${T(it.p.text)}</span>`)};
+V.image=it=>{const p=it.p;let inner;const val=String(p.val||'').trim();
+if(!val)inner='<div class="ph">在右侧填入内容后显示</div>';
+else{let c;if(p.mode==='url')c={s:'ok',u:val};else c=getImg('i|'+p.mode+'|'+val,()=>resolveImg(p.mode,val));
+inner=c.s==='ok'?`<img src="${esc(c.u)}" onload="imgL('${it.id}',this)" draggable="false" style="object-fit:${p.fit==='Fit'?'contain':p.fit==='Stretch'?'fill':'cover'}">`:c.s==='ld'?'<div class="ph">加载中…</div>':'<div class="ph">网页预览加载失败<br><small>不影响游戏里显示</small></div>'}
+return `<div class="col"><div class="imgw" style="border-radius:${+p.radius||12}px">${inner}</div>${p.caption?`<div class="cap">${T(p.caption)}</div>`:''}</div>`};
+V.avatar=it=>{const p=it.p;const sz=Math.max(24,it.h-20);let pic='<div class="ph">自己</div>';const val=String(p.val||'').trim();
+if(val){const c=getImg('a|'+p.mode+'|'+val,()=>resolveAv(p));pic=c.s==='ok'?`<img src="${esc(c.u)}" draggable="false">`:c.s==='ld'?'…':'?'}
+return `<div class="cd av"><div class="avp" style="width:${sz}px;height:${sz}px;border-radius:${p.mode==='Head'?'50%':'14px'}">${pic}</div><div class="tt"><b>${T(p.name||'{displayname}')}</b><small>@${esc(val&&!/^\d+$/.test(val)?val:SAMPLE.username)}</small>${p.desc?`<small>${T(p.desc)}</small>`:''}</div></div>`};
+V.code=it=>`<div class="cd cdb"><div class="cn">${T(it.p.name)}</div><pre>${esc(it.p.code)}</pre></div>`;
+V.viewer=it=>`<div class="cd vw"><div class="fig"></div>3D 角色 · 游戏内可拖动 360° 旋转<small>${T(it.p.name)}</small></div>`;
+V.custom=()=>`<div class="dash">自定义 Lua 区域</div>`;
+/* ---------- stage ---------- */
+const stage=$('#stage'),wrap=$('#wrap'),scroller=$('#scroller'),insp=$('#insp');
+function itemHTML(b,it){const s=sel&&sel.t==='i'&&sel.id===it.id;
+let h=`<div class="it${s?' sel':''}" data-i="${it.id}" data-b="${b.id}" style="left:${it.x*100}%;top:${it.y}px;width:${it.w*100}%;height:${it.h}px"><div class="fl">${V[it.type](it)}</div>`;
+if(s)h+=['n','s','e','w','ne','nw','se','sw'].map(d=>`<i class="hd ${d}" data-h="${d}"></i>`).join('');return h+'</div>'}
+function boxHTML(b,CW){const s=sel&&sel.t==='b'&&sel.id===b.id;const c=colr(b.color,'#7670ff');
+const ic=b.icon?`<span class="bic" style="background:${rgba(c,.18)};color:${c}">${esc(b.icon)}</span>`:'';
+return `<div class="bx${s?' sel':''}" data-b="${b.id}" style="width:${CW+16}px"><div class="bh" data-bh="${b.id}">${ic}<div class="tt"><b>${T(b.name)}</b>${b.desc?`<small>${T(b.desc)}</small>`:''}</div>${b.right?`<span class="rt">${T(b.right)}</span>`:''}${b.badge?`<span class="bdg">${T(b.badge)}</span>`:''}<span class="chv${b.open?' o':''}" data-tg="${b.id}">›</span></div>`+
+(b.open?`<div class="cvw"><div class="cv" data-cv="${b.id}" style="height:${b.h}px">${b.items.map(i=>itemHTML(b,i)).join('')}</div><div class="bg" data-bg="${b.id}"></div></div>`:'')+'</div>'}
+function renderStage(){if(drag){drag.dirty=true;return}const CW=CWpx();
+stage.innerHTML='<div class="pg">'+tab().boxes.map(b=>boxHTML(b,CW)).join('')+'<button class="addbox" data-act="addbox">＋ 添加下拉菜单</button></div>';
+stage.style.width=(CW+40)+'px';fitStage();autoGrow()}
+const AUTO=['text','richtext','paragraph','highlight','info','badge','chips','label'];
+let growing=false;
+function autoGrow(){if(drag||growing)return;growing=true;let ch=false;
+try{tab().boxes.forEach(b=>{if(!b.open)return;[...b.items].sort((a,c)=>a.y-c.y).forEach(it=>{
+if(!AUTO.includes(it.type))return;
+const el=stage.querySelector('[data-i="'+it.id+'"] .fl>*');if(!el)return;
+const oh=el.style.height;el.style.height='auto';
+const need=Math.ceil(el.offsetHeight);el.style.height=oh;
+if(need>it.h+1&&need<4000){const d=need-it.h,ob=it.y+it.h;
+b.items.forEach(o=>{if(o!==it&&o.y>=ob-1&&o.x<it.x+it.w&&it.x<o.x+o.w)o.y+=d});
+it.h=need;b.items.forEach(o=>fit(b,o));ch=true}})});
+if(ch){save();renderStage();if(sel&&sel.t==='i'){const f=findItem(sel.id);if(f)syncGeo(f.item)}}}
+finally{growing=false}}
+function autoGrowOld(){if(drag)return;let ch=false;
+tab().boxes.forEach(b=>{if(!b.open)return;[...b.items].sort((a,c)=>a.y-c.y).forEach(it=>{
+if(!AUTO.includes(it.type))return;
+const el=stage.querySelector('[data-i="'+it.id+'"] .fl>*');if(!el)return;
+const need=Math.ceil(el.scrollHeight)+2;
+if(need>it.h+1){const d=need-it.h,ob=it.y+it.h;
+b.items.forEach(o=>{if(o!==it&&o.y>=ob-1&&o.x<it.x+it.w&&it.x<o.x+o.w)o.y+=d});
+it.h=need;b.items.forEach(o=>fit(b,o));ch=true}})});
+if(ch){save();renderStage();if(sel&&sel.t==='i'){const f=findItem(sel.id);if(f)syncGeo(f.item)}}}
+function fitStage(){const av=scroller.clientWidth-12;if(av<=0)return;const fk=Math.min(1,av/(CWpx()+40));K=clamp(fk*zoom,.3,2.5);stage.style.transform='scale('+K+')';stage.style.setProperty('--hs',clamp(1/K,.7,2.5));wrap.style.width=(stage.offsetWidth*K)+'px';wrap.style.height=(stage.offsetHeight*K)+'px'}
+window.addEventListener('resize',fitStage);
+function syncGeo(it){['x','y','w','h'].forEach(k=>{const e=insp.querySelector(`[data-s=g][data-k=${k}]`);if(e&&document.activeElement!==e)e.value=k==='x'||k==='w'?+(it[k]*100).toFixed(1):Math.round(it[k])})}
+const MINW=40,MINH=18;
+stage.addEventListener('pointerdown',e=>{
+if(e.target.closest('[data-tg],[data-act]'))return;
+const bg=e.target.closest('[data-bg]');if(bg){startBox(e,bg.dataset.bg);return}
+const el=e.target.closest('.it');if(el){const h=e.target.closest('[data-h]');startItem(e,el,h?h.dataset.h:null)}});
+function startItem(e,el,dir){e.preventDefault();const id=el.dataset.i;let f=findItem(id);if(!f)return;
+if(!(sel&&sel.t==='i'&&sel.id===id)){sel={t:'i',id};renderStage();renderInspector();el=stage.querySelector(`[data-i="${id}"]`);dir=null;f=findItem(id)}
+snap();const it=f.item,b=f.box,CW=CWpx();const o={x:it.x*CW,y:it.y,w:it.w*CW,h:it.h};const sx=e.clientX,sy=e.clientY;drag={moved:false};
+const mv=ev=>{const dx=(ev.clientX-sx)/K,dy=(ev.clientY-sy)/K;if(!drag.moved&&Math.abs(dx)+Math.abs(dy)<3)return;drag.moved=true;
+let L=o.x,Tp=o.y,R=o.x+o.w,B=o.y+o.h;
+if(!dir){L=clamp(o.x+dx,0,Math.max(0,CW-o.w));Tp=Math.max(0,o.y+dy);R=L+o.w;B=Tp+o.h}
+else{if(dir.includes('e'))R=clamp(R+dx,L+MINW,CW);if(dir.includes('w'))L=clamp(L+dx,0,R-MINW);if(dir.includes('s'))B=Math.max(B+dy,Tp+MINH);if(dir.includes('n'))Tp=clamp(Tp+dy,0,B-MINH);
+if(it.type==='image'&&it.p.lock!==false&&it.ratio){if(/[ew]/.test(dir)){const Hh=(R-L)*it.ratio;if(dir.includes('n'))Tp=B-Hh;else B=Tp+Hh}else{R=L+(B-Tp)/it.ratio}
+ if(Tp<-.5||R>CW+.5||L<-.5)return}}
+it.x=L/CW;it.y=Math.round(Tp);it.w=(R-L)/CW;it.h=Math.round(B-Tp);if(it.y+it.h>b.h){b.h=it.y+it.h+4;const cvE=stage.querySelector('[data-cv="'+b.id+'"]');if(cvE)cvE.style.height=b.h+'px'}
+el.style.left=it.x*100+'%';el.style.top=it.y+'px';el.style.width=it.w*100+'%';el.style.height=it.h+'px';syncGeo(it)};
+const up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);const d=drag;drag=null;lastUp=Date.now();if(d.moved)save();if(d.moved||d.dirty)renderStage()};
+window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up)}
+function startBox(e,id){e.preventDefault();const b=findBox(id);if(!b)return;snap();const o=b.h,sy=e.clientY;const need=Math.max(60,...b.items.map(i=>i.h+8));const oy=new Map(b.items.map(i=>[i,i.y]));drag={moved:false};const cvEl=stage.querySelector(`[data-cv="${id}"]`);
+const mv=ev=>{drag.moved=true;b.h=Math.round(clamp(o+(ev.clientY-sy)/K,need,2000));if(cvEl)cvEl.style.height=b.h+'px';
+b.items.forEach(i=>{i.y=Math.min(oy.get(i),Math.max(0,b.h-i.h-4));const el=stage.querySelector('[data-i="'+i.id+'"]');if(el)el.style.top=i.y+'px'})};
+const up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);const d=drag;drag=null;lastUp=Date.now();if(d.moved)save();renderStage();renderInspector()};
+window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up)}
+/* ---------- inspector ---------- */
+function F(sc,spec,obj,re){const[k,l,t,o]=spec;const v=obj[k];const a=`data-s="${sc}" data-k="${k}"${re?' data-r="1"':''}`;
+switch(t){
+case 'text':return `<label class="f"><span>${l}</span><input type="text" ${a} value="${esc(v)}"></label>`;
+case 'area':return `<label class="f"><span>${l}</span><textarea ${a} rows="3">\n${esc(v)}</textarea></label>`;
+case 'code':return `<label class="f"><span>${l}</span><textarea class="mono" ${a} rows="4" spellcheck="false">\n${esc(v)}</textarea></label>`;
+case 'num':return `<label class="f"><span>${l}</span><input type="number" step="any" ${a} value="${esc(v)}"></label>`;
+case 'chk':return `<label class="f chk"><input type="checkbox" ${a} ${v?'checked':''}><span>${l}</span></label>`;
+case 'sel':return `<label class="f"><span>${l}</span><select ${a}>${o.map(x=>`<option${x==v?' selected':''}>${x}</option>`).join('')}</select></label>`;
+case 'col':return `<label class="f"><span>${l}</span><div class="cr"><input type="text" list="cols" ${a} value="${esc(v)}"><input type="color" class="cpk" value="${/^#[0-9a-f]{6}$/i.test(v||'')?v:'#7670ff'}"></div></label>`}return ''}
+function varBar(){return `<div class="vbar"><small>点一下，把变量插入到当前文字框：</small>${VARS.map(v=>`<button class="chip" data-var="${v[0]}" onmousedown="event.preventDefault()">${v[1]}</button>`).join('')}</div>`}
+function imageFields(it){const p=it.p;const lab={asset:'资源 ID（rbxassetid 数字）',url:'图片网址（http…）',cover:'游戏链接或 PlaceId（取封面）',icon:'游戏链接或 PlaceId（取图标）'}[p.mode];
+return F('p',['mode','来源','sel',['asset','url','cover','icon']],p,1)+`<label class="f"><span>${lab}</span><input type="text" data-s="p" data-k="val" value="${esc(p.val)}"></label>`+
+F('p',['fit','填充方式','sel',['Crop','Fit','Stretch']],p)+F('p',['radius','圆角','num'],p)+F('p',['caption','图片说明','text'],p)+F('p',['lock','锁定比例（图片加载后长宽自适应）','chk'],p,1)+'<div class="hint">来源说明：asset=资源ID；url=任意图片网址；cover/icon=粘贴游戏页面链接（roblox.com/games/数字/…），脚本运行时自动下载。</div>'}
+function avatarFields(it){const p=it.p;return `<label class="f"><span>用户名或 UserId（留空=自己，可写 {username}）</span><input type="text" data-s="p" data-k="val" value="${esc(p.val)}"></label>`+F('p',['name','显示名（空=真实显示名）','text'],p)+F('p',['desc','说明','text'],p)+F('p',['mode','样式','sel',['Head','Bust','Full']],p)}
+function itemInsp(b,it){const c=COMP[it.type];let h=`<h3>${c.n}</h3>`;
+if(it.type==='image')h+=imageFields(it);else if(it.type==='avatar')h+=avatarFields(it);else h+=c.f.map(s=>F('p',s,it.p,s[2]==='chk'&&it.type==='info')).join('');
+h+='<h4>位置与大小</h4><div class="g4">'+[['x','X %',+(it.x*100).toFixed(1)],['y','Y px',Math.round(it.y)],['w','宽 %',+(it.w*100).toFixed(1)],['h','高 px',Math.round(it.h)]].map(a=>`<label class="f"><span>${a[1]}</span><input type="number" step="any" data-s="g" data-k="${a[0]}" value="${a[2]}"></label>`).join('')+'</div>';
+h+=`<label class="f"><span>所在下拉菜单</span><select data-s="mv" data-k="box">${tab().boxes.map(x=>`<option value="${x.id}"${x.id===b.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`;
+h+='<div class="btns"><button class="b sm" data-act="alignb">自动对齐本菜单</button><button class="b sm" data-act="fullw">铺满宽度</button><button class="b sm" data-act="ctr">水平居中</button><button class="b sm" data-act="upi">上一层</button><button class="b sm" data-act="dni">下一层</button><button class="b sm" data-act="dupi">复制</button><button class="b sm dng" data-act="deli">删除</button></div>';return h}
+function boxInsp(b){return '<h3>下拉菜单</h3>'+[['name','名称','text'],['desc','说明','text'],['icon','图标字符（可空）','text'],['color','主色','col'],['right','右侧文字','text'],['badge','徽章','text'],['open','默认展开','chk'],['h','内部高度 px','num']].map(s=>F('b',s,b)).join('')+'<div class="btns"><button class="b sm" data-act="alignb">自动对齐</button><button class="b sm" data-act="fith">高度适应内容</button><button class="b sm" data-act="upb">上移</button><button class="b sm" data-act="dnb">下移</button><button class="b sm" data-act="dupb">复制</button><button class="b sm dng" data-act="delb">删除</button></div><div class="hint">拖动菜单底部的灰条可调整高度；组件不能拖出菜单范围。</div>'}
+function winInsp(){const w=S.win,t=tab();return '<h3>窗口设置</h3>'+[['Title','标题','text'],['Subtitle','副标题','text'],['Width','宽','num'],['Height','高','num'],['Theme','主题（可空）','sel',['','Graphite','Obsidian','Violet','Frost','Emerald','Sakura','Amber','Crimson']],['Loading','开场加载动画','chk'],['LoadTime','加载时长','num'],['Keybind','显隐按键名','text'],['GlobalSearch','全局搜索页','chk'],['Settings','附带设置页','chk']].map(s=>F('w',s,w)).join('')+
+'<h3 style="margin-top:14px">当前标签页</h3>'+F('t',['name','名称','text'],t)+F('t',['desc','说明','text'],t)+'<div class="btns"><button class="b sm" data-act="addtab">＋新标签页</button><button class="b sm" data-act="tabl">左移</button><button class="b sm" data-act="tabr">右移</button><button class="b sm dng" data-act="deltab">删除本页</button></div>'}
+function renderInspector(){let h=varBar();
+if(sel&&sel.t==='i'){const f=findItem(sel.id);if(f)h+=itemInsp(f.box,f.item);else sel=null}
+else if(sel&&sel.t==='b'){const b=findBox(sel.id);if(b)h+=boxInsp(b);else sel=null}
+if(!sel)h+=winInsp();insp.innerHTML=h}
+function renderTabs(){$('#bar').innerHTML=S.tabs.map((t,i)=>`<button class="chip${i===S.cur?' on':''}" data-tab="${i}">${esc(t.name)}</button>`).join('')+'<button class="chip" data-act="addtab">＋</button><span style="flex:1"></span><button class="chip" data-act="zm">缩小</button><button class="chip" data-act="zp">放大</button><button class="chip" data-act="zf">适应</button><button class="chip" data-act="aligntab">自动对齐</button><button class="chip" data-act="winsel">窗口设置</button>'}
+function all(){renderTabs();renderStage();renderInspector()}
+insp.addEventListener('focusin',e=>{if(e.target.matches('input[type=text],input:not([type]),textarea'))lastF=e.target});
+insp.addEventListener('input',onF);insp.addEventListener('change',onF);
+function onF(e){const t=e.target;
+if(t.classList.contains('cpk')){const tx=t.previousElementSibling;tx.value=t.value;tx.dispatchEvent(new Event('input',{bubbles:true}));return}
+const k=t.dataset.k;if(!k)return;const sc=t.dataset.s;let v=t.type==='checkbox'?t.checked:(t.type==='number'?(t.value===''?'':+t.value):t.value);snapT();
+if(sc==='w')S.win[k]=v;
+else if(sc==='t'){tab()[k]=v;renderTabs()}
+else if(sc==='b'){const b=findBox(sel.id);b[k]=v;if(k==='h')b.h=clamp(+v||60,Math.max(60,...b.items.map(i=>i.y+i.h+4)),2000)}
+else if(sc==='p'){const f=findItem(sel.id);const it=f.item;it.p[k]=v;if(k==='mode'||k==='val'||k==='lock')it.ratio=0;if(it.type==='info'&&k.indexOf('v_')===0){it.h=infoH(it.p);fit(f.box,it)}}
+else if(sc==='g'){const f=findItem(sel.id);const it=f.item,b=f.box;v=+v||0;if(k==='x')it.x=clamp(v/100,0,1-it.w);if(k==='w')it.w=clamp(v/100,.05,1-it.x);if(k==='y')it.y=clamp(v,0,Math.max(0,b.h-it.h));if(k==='h'){it.h=clamp(v,MINH,3000);fit(b,it)}}
+else if(sc==='mv'){const f=findItem(sel.id);const nb=findBox(v);if(nb&&nb!==f.box){f.box.items=f.box.items.filter(i=>i!==f.item);nb.items.push(f.item);f.item.y=clamp(f.item.y,0,Math.max(0,nb.h-f.item.h));fit(nb,f.item)}}
+save();if(t.dataset.r&&e.type==='change')renderInspector();renderStage()}
+function insertVar(k){const f=lastF;if(!f||!document.contains(f)){toast('先点一下要插入的文字框');return}
+const s=f.selectionStart==null?f.value.length:f.selectionStart,e=f.selectionEnd==null?s:f.selectionEnd;f.value=f.value.slice(0,s)+'{'+k+'}'+f.value.slice(e);f.focus();try{f.setSelectionRange(s+k.length+2,s+k.length+2)}catch(_){}f.dispatchEvent(new Event('input',{bubbles:true}))}
+function fitBox(b){b.h=Math.max(60,Math.round(Math.max(0,...b.items.map(i=>i.y+i.h))+12))}
+function alignBox(b){
+const its=b.items;if(!its.length)return;
+const CW=CWpx(),M=.01,G=.02,o=new Map();
+its.forEach(i=>o.set(i,{x:i.x,y:i.y,w:i.w,h:i.h}));
+const ov=(a1,a2,b1,b2)=>Math.min(a2,b2)-Math.max(a1,b1);
+const sn=v=>Math.round(v*200)/200;
+const rows=[];
+[...its].sort((a,c)=>a.y-c.y||a.x-c.x).forEach(it=>{
+const r=rows.find(rw=>{const f=rw[0];
+if(ov(f.y,f.y+f.h,it.y,it.y+it.h)<.5*Math.min(f.h,it.h))return false;
+return rw.every(q=>ov(q.x,q.x+q.w,it.x,it.x+it.w)<=.005)});
+if(r)r.push(it);else rows.push([it])});
+/* 横向 */
+rows.forEach(r=>{
+r.sort((a,c)=>a.x-c.x);
+const n=r.length,left=r[0].x,right=r[n-1].x+r[n-1].w;
+let gapsOk=true;
+for(let i=1;i<n;i++){if(r[i].x-(r[i-1].x+r[i-1].w)>.08)gapsOk=false}
+if(n===1){
+const it=r[0];
+if(it.w>=.9){it.x=M;it.w=1-2*M}
+else{it.w=sn(it.w);
+if(Math.abs(it.x+it.w/2-.5)<.03)it.x=(1-it.w)/2;
+else if(it.x<.04)it.x=M;
+else if(it.x+it.w>.96)it.x=1-M-it.w;
+else it.x=sn(it.x)}
+}else if(gapsOk&&left<.06&&right>.94){
+const tw=r.reduce((s,q)=>s+q.w,0),avail=1-2*M-G*(n-1);
+let x=M;r.forEach(q=>{q.w=q.w/tw*avail;q.x=x;x+=q.w+G});
+}else{
+let x=left<.04?M:sn(left);
+r.forEach((q,i)=>{const oq=o.get(q);
+if(i>0){const op=o.get(r[i-1]);const g=oq.x-(op.x+op.w);x=g<.08?x+G:Math.max(x+G,sn(oq.x))}
+q.x=x;q.w=sn(q.w);x=q.x+q.w});
+const ex=x-(1-M);if(ex>0){const q=r[n-1];q.w=Math.max(.05,q.w-ex)}}});
+/* 图片高度跟比例 */
+its.forEach(it=>{if(it.type==='image'&&it.p.lock!==false&&it.ratio)it.h=clamp(Math.round(it.w*CW*it.ratio)+(it.p.caption?22:0),18,2000)});
+/* 同行高度接近的统一 */
+rows.forEach(r=>{const eq=r.filter(q=>q.type!=='image');
+if(eq.length>1){const hs=eq.map(q=>q.h),mx=Math.max(...hs);if(mx-Math.min(...hs)<=14)eq.forEach(q=>q.h=mx)}});
+/* 纵向 */
+const rtop=r=>Math.min(...r.map(q=>o.get(q).y));
+rows.sort((a,c)=>rtop(a)-rtop(c));
+const gp=g=>g<=24?8:Math.round(g/4)*4;
+const nb=new Map();
+rows.forEach(r=>{let y=0;
+r.forEach(q=>{const oq=o.get(q);let c=null;
+its.forEach(p=>{if(p===q)return;const op=o.get(p);
+if(op.y+op.h<=oq.y+1&&ov(op.x,op.x+op.w,oq.x,oq.x+oq.w)>0){
+const nbt=nb.has(p)?nb.get(p):op.y+op.h;
+const v=nbt+gp(oq.y-(op.y+op.h));if(c===null||v>c)c=v}});
+if(c===null)c=oq.y<=16?8:Math.round(oq.y/4)*4;
+if(c>y)y=c});
+r.forEach(q=>{q.y=y;nb.set(q,y+q.h)})});
+its.forEach(i=>{i.x=+i.x.toFixed(4);i.w=+i.w.toFixed(4);i.y=Math.round(i.y);i.h=Math.round(i.h)});
+fitBox(b)}
+/* ---------- actions ---------- */
+function act(a){const t=tab();let f,b;
+switch(a){
+case 'addbox':addBox();return;
+case 'aligntab':snap();tab().boxes.forEach(alignBox);all();save();toast('已自动对齐');return;
+case 'undo':{const cur=JSON.stringify(S);let j=null;while(H.length){const x=H.pop();if(x!==cur){j=x;break}}if(!j){toast('没有可撤销的了');return}S=JSON.parse(j);sel=null;S.cur=clamp(S.cur,0,S.tabs.length-1);all();save();return}
+case 'demo':snap();loadDemo();return;
+case 'clear':if(!confirm('清空全部内容？（可撤销）'))return;snap();S=defState();sel=null;all();save();return;
+case 'exp':{const j=JSON.stringify(S);(navigator.clipboard?navigator.clipboard.writeText(j):Promise.reject()).then(()=>toast('工程已复制到剪贴板'),()=>prompt('复制下面的工程数据：',j));return}
+case 'imp':{const j=prompt('粘贴工程数据：');if(!j)return;try{const o=JSON.parse(j);if(!o.tabs)throw 0;snap();S=o;sel=null;S.cur=0;all();save();toast('已导入')}catch(e){toast('数据无效')}return}
+case 'gen':openGen();return;
+case 'zm':zoom=clamp(zoom/1.2,.4,3);fitStage();return;case 'zp':zoom=clamp(zoom*1.2,.4,3);fitStage();return;case 'zf':zoom=1;fitStage();return;
+case 'winsel':sel=null;renderStage();renderInspector();setPane('right');return;
+case 'addtab':snap();S.tabs.push({id:uid(),name:'页面 '+(S.tabs.length+1),desc:'',boxes:[]});S.cur=S.tabs.length-1;sel=null;all();save();return;
+case 'deltab':if(S.tabs.length<2){toast('至少保留一个标签页');return}snap();S.tabs.splice(S.cur,1);S.cur=clamp(S.cur,0,S.tabs.length-1);sel=null;all();save();return;
+case 'tabl':case 'tabr':{const d=a==='tabl'?-1:1,j=S.cur+d;if(j<0||j>=S.tabs.length)return;snap();[S.tabs[S.cur],S.tabs[j]]=[S.tabs[j],S.tabs[S.cur]];S.cur=j;all();save();return}}
+if(sel&&sel.t==='i'){f=findItem(sel.id);if(!f)return;const it=f.item;b=f.box;snap();
+switch(a){
+case 'alignb':alignBox(b);break;case 'fith':fitBox(b);break;case 'fullw':it.x=.01;it.w=.98;break;case 'ctr':it.x=(1-it.w)/2;break;
+case 'upi':{const i=b.items.indexOf(it);if(i<b.items.length-1)[b.items[i],b.items[i+1]]=[b.items[i+1],b.items[i]];break}
+case 'dni':{const i=b.items.indexOf(it);if(i>0)[b.items[i],b.items[i-1]]=[b.items[i-1],b.items[i]];break}
+case 'dupi':{const c=JSON.parse(JSON.stringify(it));c.id=uid();c.y=clamp(it.y+12,0,Math.max(0,b.h-it.h));b.items.push(c);sel={t:'i',id:c.id};break}
+case 'deli':b.items=b.items.filter(x=>x!==it);sel={t:'b',id:b.id};break}
+all();save();return}
+if(sel&&sel.t==='b'){b=findBox(sel.id);if(!b)return;snap();const i=t.boxes.indexOf(b);
+switch(a){
+case 'alignb':alignBox(b);break;case 'fith':fitBox(b);break;case 'upb':if(i>0)[t.boxes[i],t.boxes[i-1]]=[t.boxes[i-1],t.boxes[i]];break;
+case 'dnb':if(i<t.boxes.length-1)[t.boxes[i],t.boxes[i+1]]=[t.boxes[i+1],t.boxes[i]];break;
+case 'dupb':{const c=JSON.parse(JSON.stringify(b));c.id=uid();c.name+=' 副本';c.items.forEach(x=>x.id=uid());t.boxes.splice(i+1,0,c);sel={t:'b',id:c.id};break}
+case 'delb':t.boxes.splice(i,1);sel=null;break}
+all();save()}}
+document.addEventListener('click',e=>{
+const ad=e.target.closest('[data-add]');if(ad){addComp(ad.dataset.add);return}
+const ac=e.target.closest('[data-act]');if(ac){act(ac.dataset.act);return}
+const vr=e.target.closest('[data-var]');if(vr){insertVar(vr.dataset.var);return}
+const tb=e.target.closest('[data-tab]');if(tb){S.cur=+tb.dataset.tab;sel=null;all();save();return}
+const pn=e.target.closest('[data-pane]');if(pn){setPane(pn.dataset.pane);return}
+if(Date.now()-lastUp<400)return;
+const tg=e.target.closest('[data-tg]');if(tg){const b=findBox(tg.dataset.tg);b.open=!b.open;renderStage();save();return}
+const bh=e.target.closest('[data-bh]');if(bh){sel={t:'b',id:bh.dataset.bh};renderStage();renderInspector();return}
+if(e.target.closest('#stage')){const c=e.target.closest('[data-cv]');if(c&&!e.target.closest('.it')){sel={t:'b',id:c.dataset.cv};renderStage();renderInspector()}return}
+if(e.target.closest('#scroller')&&!e.target.closest('.bx')){sel=null;renderStage();renderInspector()}});
+function setPane(p){document.body.dataset.p=p;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.pane===p));setTimeout(fitStage,30)}
+/* ---------- demo ---------- */
+function loadDemo(){S=defState();S.win.Title='Aurora Hub';
+const b1=newBox(1);b1.name='我的信息';b1.desc='自动读取，不用写 local';b1.icon='i';b1.color='Accent';b1.h=150;
+b1.items.push(mk('avatar',.01,8,.5,84,{}),mk('info',.45,8,.54,136,{}));
+const b2=newBox(2);b2.name='常用功能';b2.icon='★';b2.color='Good';b2.h=200;
+b2.items.push(mk('toggle',.01,8,.48,46,{name:'自动收集'}),mk('button',.51,8,.48,46,{name:'传送',btn:'出发'}),mk('slider',.01,62,.98,60,{name:'速度',suffix:'x'}),mk('highlight',.01,130,.98,58,{text:'你好 {displayname}，当前服务器 {players} 人'}));
+const b3=newBox(3);b3.name='当前游戏';b3.h=190;
+const im=mk('image',.01,8,.5,170,{mode:'cover',val:'https://www.roblox.com/games/920587237/Adopt-Me',caption:'游戏封面'});im.ratio=.5625;
+b3.items.push(im,mk('text',.53,8,.45,60,{text:'[游戏] {gamename}\nPlaceId {placeid}',size:14,card:true}));
+S.tabs[0].boxes=[b1,b2,b3];sel=null;all();save()}
+/* ---------- generator ---------- */
+const lstr=s=>'"'+String(s).replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\r\n?/g,'\n').replace(/\n/g,'\\n').replace(/\t/g,'\\t')+'"';
+let U={};
+const LK=['time','date','players','fps','ping','health','maxhealth','walkspeed','jump','pos','state'];
+let LV=false,curLive=false;
+const LRE=new RegExp('\\{('+LK.join('|')+')\\}');
+const ts=s=>{s=String(s).replace(/\\n/g,'\n');const VR=new RegExp('\\{('+VARS.map(v=>v[0]).join('|')+')\\}');
+if(LRE.test(s)){U.live=U.fmt=true;if(LV){curLive=true;return '__lf('+lstr(s)+')'}return '__f('+lstr(s)+')'}
+if(VR.test(s)){U.fmt=true;return '__f('+lstr(s)+')'}return lstr(s)};
+const r4=x=>+(+x).toFixed(4);
+function genItem(it){LV=true;curLive=false;const o=genItem0(it);LV=false;if(curLive&&it.type!=='image')o.splice(o.length-1,0,'\t__live(c)');return o}
+function genItem0(it){const p=it.p,e=[],post=[];let m='',noCfg=false,imgA='';
+const s=(k,v,f)=>{if(v!==undefined&&v!==null&&String(v)!=='')e.push(k+' = '+(f===false?lstr(v):ts(v)))};
+const r=(k,v)=>e.push(k+' = '+v);
+const n=(k,v,d)=>{if(v===''||v===undefined||v===null||isNaN(+v))return;if(d!==undefined&&+v===d)return;e.push(k+' = '+(+v))};
+const b=(k,v,d)=>{if(!!v!==!!d)e.push(k+' = '+(!!v))};
+const cb=a=>{const c=String(p.cb||'').replace(/\s+$/,'');if(c.trim())e.push('Callback = function('+a+')\n'+c.split('\n').map(x=>'\t'+x).join('\n')+'\nend')};
+const optL=()=>'{'+lines(p.options).map(lstr).join(', ')+'}';
+const defV=()=>{const d=defs(p);if(!d.length)return;r('Default',p.multi?'{'+d.map(lstr).join(', ')+'}':lstr(d[0]))};
+switch(it.type){
+case 'section':m='AddSection';s('Name',p.name);break;
+case 'label':m='AddText';s('Text',p.text);n('Size',13);r('Color','"SubText"');b('Card',true,false);break;
+case 'paragraph':m='AddParagraph';s('Title',p.title);s('Content',p.content);break;
+case 'divider':m='AddDivider';noCfg=true;break;
+case 'text':m='AddText';s('Text',p.text);n('Size',p.size,14);s('Color',p.color,false);if(p.font&&p.font!=='Bold')s('Font',p.font,false);if(p.align&&p.align!=='Left')s('Align',p.align,false);b('Gradient',p.gradient,false);b('Card',p.card,false);break;
+case 'richtext':m='AddRichText';s('Text',p.text);n('Size',p.size,13);if(p.align&&p.align!=='Left')s('Align',p.align,false);s('Color',p.color,false);b('Card',p.card,true);break;
+case 'highlight':m='AddHighlight';s('Title',p.title);s('Text',p.text);if(p.type&&p.type!=='Info')s('Type',p.type,false);s('Icon',p.icon);break;
+case 'badge':{m='AddBadge';r('Items','{'+lines(p.items).map(l=>{const q=l.split('|');return q[1]?'{Text = '+ts(q[0])+', Color = '+lstr(q[1])+'}':ts(q[0])}).join(', ')+'}');break}
+case 'stat':{m='AddStat';r('Items','{\n'+lines(p.items).map(l=>{const q=l.split('|');return '\t{Label = '+ts(q[0]||'')+', Value = '+ts(q[1]||'-')+(q[2]?', Color = '+lstr(q[2]):'')+'},'}).join('\n')+'\n}');n('Columns',p.cols);break}
+case 'info':{m='AddRichText';const rows=VARS.filter(v=>p['v_'+v[0]]).map(v=>'[c=Muted]'+v[1]+'[/c]  {'+v[0]+'}');s('Text',(p.title?'[b]'+p.title+'[/b][br]':'')+rows.join('[br]'));break}
+case 'button':m='AddButton';s('Name',p.name);s('Description',p.desc);s('ButtonText',p.btn);if(p.style&&p.style!=='Accent')s('Style',p.style,false);cb('');break;
+case 'toggle':m='AddToggle';s('Name',p.name);s('Description',p.desc);b('Default',p.def,false);s('Flag',p.flag,false);cb('value');break;
+case 'slider':m='AddSlider';s('Name',p.name);n('Min',p.min,0);n('Max',p.max,100);n('Default',p.def);n('Increment',p.inc,1);s('Suffix',p.suffix,false);s('Flag',p.flag,false);cb('value');break;
+case 'stepper':m='AddStepper';s('Name',p.name);s('Description',p.desc);n('Min',p.min,0);n('Max',p.max,100);n('Default',p.def);n('Step',p.step,1);s('Suffix',p.suffix,false);s('Flag',p.flag,false);cb('value');break;
+case 'dropdown':m='AddDropdown';s('Name',p.name);s('Description',p.desc);r('Options',optL());defV();b('Multi',p.multi,false);b('Searchable',p.search,false);s('Placeholder',p.placeholder);s('Flag',p.flag,false);cb('value');break;
+case 'chips':m='AddChips';s('Name',p.name);r('Options',optL());defV();b('Multi',p.multi,false);s('Flag',p.flag,false);cb('value');break;
+case 'textbox':m='AddTextbox';s('Name',p.name);s('Description',p.desc);s('Default',p.def);s('Placeholder',p.placeholder);b('Numeric',p.numeric,false);n('MaxLength',p.maxlen);s('Flag',p.flag,false);cb('value');break;
+case 'keybind':m='AddKeybind';s('Name',p.name);s('Description',p.desc);s('Default',p.def,false);if(p.mode&&p.mode!=='Press')s('Mode',p.mode,false);s('Flag',p.flag,false);cb('value');break;
+case 'colorpicker':m='AddColorPicker';s('Name',p.name);s('Description',p.desc);if(/^#[0-9a-f]{6}$/i.test(p.def||''))r('Default','Color3.fromHex('+lstr(p.def)+')');s('Flag',p.flag,false);cb('value');break;
+case 'progress':m='AddProgress';s('Name',p.name);n('Min',p.min,0);n('Max',p.max,100);n('Default',p.def);break;
+case 'status':m='AddStatus';s('Name',p.name);s('Text',p.text);s('Status',p.status,false);break;
+case 'image':{m='IMG';const val=String(p.val||'').trim();const capH=p.caption?22:0;const ih=Math.max(20,Math.round(it.h-capH));
+imgA=r4(it.x)+', '+Math.round(it.y)+', '+r4(it.w)+', '+Math.round(it.h)+', '+ih+', '+lstr(p.caption||'')+', '+(+p.radius||12)+', '+lstr(p.fit||'Crop')+', '+(p.lock!==false);
+if(p.mode==='asset'){const d=val.replace(/\D/g,'');if(d)post.push('c:Set("rbxassetid://'+d+'")')}
+else if(p.mode==='url'&&val){U.dl=true;post.push('task.spawn(function() local ok, u = pcall(__dl, '+lstr(val)+') if ok and u then c:Set(u) end end)')}
+else if(val){const pid=pidOf(val);if(pid){U.dl=U.cover=true;post.push('task.spawn(function() local u = __cover('+lstr(pid)+', '+(p.mode==='icon'?'true':'false')+') if u then c:Set(u) end end)')}else post.push('-- 无法识别游戏链接：'+val.replace(/\n/g,' '))}
+break}
+case 'avatar':{m='AddAvatar';const v=String(p.val||'').trim();if(/^\d+$/.test(v))n('UserId',v);else if(v)s('Username',v);s('Name',p.name);s('Description',p.desc);if(p.mode&&p.mode!=='Head')s('Mode',p.mode,false);n('Size',Math.max(24,Math.round(it.h-20)));break}
+case 'code':m='AddCode';s('Name',p.name);s('Code',p.code,false);if(p.lang&&p.lang!=='lua')s('Language',p.lang,false);n('MaxHeight',Math.max(40,Math.round(it.h-44)));b('Copy',p.copy,true);break;
+case 'viewer':m='AddModelViewer';s('Name',p.name);n('UserId',p.uid);b('AutoRotate',p.auto,true);n('Height',Math.round(it.h));break;
+case 'custom':{m='AddCustom';n('Height',Math.round(it.h));b('Card',p.card,true);const c=String(p.cb||'').replace(/\s+$/,'');e.push('Build = function(frame, tab)\n'+c.split('\n').map(x=>'\t'+x).join('\n')+'\nend');break}}
+if(it.type==='image')return ['do','\tlocal c = __image(cv, '+imgA+')'].concat(post.map(l=>'\t'+l),['end']);const out=['do'];const geo=r4(it.x)+', '+Math.round(it.y)+', '+r4(it.w)+', '+Math.round(it.h);
+if(noCfg||!e.length)out.push('\tlocal c = __slot(cv, '+geo+'):'+m+(noCfg?'()':'({})'));
+else{out.push('\tlocal c = __slot(cv, '+geo+'):'+m+'({');e.forEach(x=>{const ls=x.split('\n');ls[ls.length-1]+=',';ls.forEach(l=>out.push('\t\t'+l))});out.push('\t})')}
+if(it.type!=='dropdown'&&it.type!=='colorpicker')out.push('\t__fill(c)');post.forEach(l=>out.push('\t'+l));out.push('end');return out}
+const FMT_LUA=`local __I = {}
+do
+	local P = game:GetService("Players")
+	local lp = P.LocalPlayer
+	local function try(f, d)
+		local ok, r = pcall(f)
+		if ok and r ~= nil then return tostring(r) end
+		return d
+	end
+	__I.username = lp.Name
+	__I.displayname = lp.DisplayName
+	__I.userid = tostring(lp.UserId)
+	__I.accountage = tostring(lp.AccountAge)
+	__I.hwid = try(function() return (gethwid and gethwid()) or game:GetService("RbxAnalyticsService"):GetClientId() end, "未知")
+	__I.executor = try(function() return identifyexecutor() end, "未知")
+	__I.gamename = try(function() return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId).Name end, "未知")
+	__I.placeid = tostring(game.PlaceId)
+	__I.jobid = tostring(game.JobId)
+	__I.players = tostring(#P:GetPlayers())
+	__I.device = game:GetService("UserInputService").TouchEnabled and "手机/平板" or "电脑"
+	__I.date = os.date("%Y-%m-%d")
+	__I.time = os.date("%H:%M:%S")
+end
+local function __f(s)
+	return (tostring(s):gsub("{(%w+)}", function(k) return __I[k] end))
+end`;
+const DL_LUA=`local function __png(d)
+	if d:sub(2, 4) ~= "PNG" then return end
+	local a, b, c, e, f, g, h, i = string.byte(d, 17, 24)
+	if i then
+		return a * 16777216 + b * 65536 + c * 256 + e, f * 16777216 + g * 65536 + h * 256 + i
+	end
+end
+local function __dl(url)
+	local hs = 0
+	for i = 1, #url do hs = (hs * 31 + url:byte(i)) % 1000000007 end
+	local name = "aurora_" .. hs .. ".png"
+	local data
+	if isfile and isfile(name) then
+		if readfile then data = readfile(name) end
+	else
+		data = game:HttpGet(url)
+		writefile(name, data)
+	end
+	local asset = getcustomasset(name)
+	if data then
+		local w, h = __png(data)
+		if w and h and h > 0 then __dim[asset] = w / h end
+	end
+	return asset
+end`;
+const COVER_LUA=`local function __cover(pid, icon)
+	local ok, r = pcall(function()
+		local HS = game:GetService("HttpService")
+		local api
+		if icon then
+			api = "https://thumbnails.roblox.com/v1/places/gameicons?placeIds=" .. pid .. "&returnPolicy=PlaceHolder&size=256x256&format=Png&isCircular=false"
+		else
+			local uni = HS:JSONDecode(game:HttpGet("https://apis.roblox.com/universes/v1/places/" .. pid .. "/universe")).universeId
+			api = "https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=" .. uni .. "&countPerUniverse=1&size=768x432&format=Png&isCircular=false"
+		end
+		local d = HS:JSONDecode(game:HttpGet(api)).data[1]
+		local url = icon and d.imageUrl or d.thumbnails[1].imageUrl
+		return __dl(url)
+	end)
+	return ok and r or nil
+end`;
+const CV_LUA=`local __dim = {}
+local function __setH(cv, H)
+	local old = cv._cur
+	local d = H - old
+	if d == 0 then return end
+	cv._cur = H
+	local function ap(o)
+		if typeof(o) == "Instance" and o:IsA("GuiObject") then
+			local s = o.Size
+			if s.Y.Scale == 0 then o.Size = UDim2.new(s.X.Scale, s.X.Offset, 0, s.Y.Offset + d) end
+		end
+	end
+	ap(cv._frame)
+	local w = cv._comp
+	if type(w) == "table" and typeof(w.Frame) == "Instance" then
+		if w.Frame ~= cv._frame then ap(w.Frame) end
+	else
+		local p = cv._frame.Parent
+		if p and p:IsA("GuiObject") and not p:IsA("ScrollingFrame") and math.abs(p.Size.Y.Offset - old) <= 2 then ap(p) end
+	end
+end
+local function __relayout(cv)
+	if cv._busy then return end
+	cv._busy = true
+	local items = cv._items
+	table.sort(items, function(a, b)
+		if a.y == b.y then return a.x < b.x end
+		return a.y < b.y
+	end)
+	local bottom = cv._H
+	for i, it in ipairs(items) do
+		local H = it.slot.AbsoluteSize.Y
+		local ny = it.y
+		for j = 1, i - 1 do
+			local o = items[j]
+			if o.y + o.h <= it.y + 1 and o.x < it.x + it.w and it.x < o.x + o.w then
+				local cand = o.ny + o.H + (it.y - o.y - o.h)
+				if cand > ny then ny = cand end
+			end
+		end
+		it.ny, it.H = ny, H
+		it.slot.Position = UDim2.new(it.x, 0, 0, ny)
+		local need = it.y + it.h
+		if ny + H > need then need = ny + H + 4 end
+		if need > bottom then bottom = need end
+	end
+	__setH(cv, bottom)
+	cv._busy = false
+end
+local function __canvas(parent, H)
+	local fr
+	local comp = parent:AddCustom({Height = H, Card = false, Build = function(f) f.ClipsDescendants = true fr = f end})
+	return {_frame = fr, _comp = comp, _page = parent._page, _window = parent._window, _items = {}, _H = H, _cur = H}
+end
+local __map = setmetatable({}, {__mode = "k"})
+local function __slot(cv, x, y, w, h)
+	local s = Instance.new("Frame")
+	s.BackgroundTransparency = 1
+	s.BorderSizePixel = 0
+	s.Position = UDim2.new(x, 0, 0, y)
+	s.Size = UDim2.new(w, 0, 0, h)
+	s.Parent = cv._frame
+	local it = {slot = s, x = x, y = y, w = w, h = h, H = h, ny = y}
+	table.insert(cv._items, it)
+	__map[s] = {it = it, cv = cv}
+	s:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() __relayout(cv) end)
+	return setmetatable({_parent = s, _page = cv._page, _window = cv._window, _order = 0}, {__index = Library.ComponentMethods})
+end
+local function __fill(c)
+	local f = c and c.Frame
+	if not f then return end
+	local info = __map[f.Parent]
+	if not info then return end
+	local it = info.it
+	if f.AutomaticSize == Enum.AutomaticSize.Y or f.AutomaticSize == Enum.AutomaticSize.XY then
+		f.AutomaticSize = Enum.AutomaticSize.Y
+		f.Size = UDim2.new(1, 0, 0, it.h)
+		f.Parent.AutomaticSize = Enum.AutomaticSize.Y
+	else
+		f.AutomaticSize = Enum.AutomaticSize.None
+		f.Size = UDim2.new(1, 0, 1, 0)
+	end
+	task.defer(__relayout, info.cv)
+end
+local function __image(cv, x, y, w, h, ih, caption, radius, fitm, auto)
+	local c = __slot(cv, x, y, w, h)
+	local s = c._parent
+	s.AutomaticSize = Enum.AutomaticSize.Y
+	s.Size = UDim2.new(w, 0, 0, 0)
+	local lay = Instance.new("UIListLayout")
+	lay.Padding = UDim.new(0, 4)
+	lay.SortOrder = Enum.SortOrder.LayoutOrder
+	lay.Parent = s
+	local img = Instance.new("ImageLabel")
+	img.BackgroundColor3 = Color3.fromRGB(21, 21, 31)
+	img.BorderSizePixel = 0
+	local st = Enum.ScaleType.Crop
+	if fitm == "Fit" then st = Enum.ScaleType.Fit elseif fitm == "Stretch" then st = Enum.ScaleType.Stretch end
+	if auto then st = Enum.ScaleType.Fit end
+	img.ScaleType = st
+	img.Size = UDim2.new(1, 0, 0, ih)
+	img.LayoutOrder = 1
+	img.Parent = s
+	local cr = Instance.new("UICorner")
+	cr.CornerRadius = UDim.new(0, radius)
+	cr.Parent = img
+	if caption ~= "" then
+		local t = Instance.new("TextLabel")
+		t.BackgroundTransparency = 1
+		t.Size = UDim2.new(1, 0, 0, 18)
+		t.Font = Enum.Font.GothamBold
+		t.TextSize = 12
+		t.TextXAlignment = Enum.TextXAlignment.Center
+		t.TextColor3 = Color3.fromRGB(150, 152, 172)
+		t.Text = caption
+		t.LayoutOrder = 2
+		t.Parent = s
+	end
+	local ratio
+	local lastW = -1
+	local function refit()
+		local wpx = s.AbsoluteSize.X
+		if auto and ratio and wpx > 0 and wpx ~= lastW then
+			lastW = wpx
+			img.Size = UDim2.new(1, 0, 0, math.max(10, math.floor(wpx / ratio + 0.5)))
+		end
+	end
+	s:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit)
+	function c:Set(u)
+		img.Image = u
+		ratio = __dim[u]
+		if auto and ratio then img.ScaleType = Enum.ScaleType.Stretch end
+		lastW = -1
+		refit()
+	end
+	return c
+end`;
+const LIVE_LUA=`local MK1, MK2 = "\\u{E000}", "\\u{E001}"
+local __fpsv = 60
+do
+	local acc, n = 0, 0
+	game:GetService("RunService").RenderStepped:Connect(function(dt)
+		acc = acc + dt
+		n = n + 1
+		if acc >= 0.5 then
+			__fpsv = math.floor(n / acc + 0.5)
+			acc, n = 0, 0
+		end
+	end)
+end
+local function __hum()
+	local ch = game:GetService("Players").LocalPlayer.Character
+	return ch and ch:FindFirstChildOfClass("Humanoid"), ch
+end
+local function __num(v) return tostring(math.floor(v + 0.5)) end
+local __V = {
+	time = function() return os.date("%H:%M:%S") end,
+	date = function() return os.date("%Y-%m-%d") end,
+	players = function() return tostring(#game:GetService("Players"):GetPlayers()) end,
+	fps = function() return tostring(__fpsv) end,
+	ping = function()
+		local ok, r = pcall(function() return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue() end)
+		return ok and __num(r) or "-"
+	end,
+	health = function() local h = __hum() return h and __num(h.Health) or "-" end,
+	maxhealth = function() local h = __hum() return h and __num(h.MaxHealth) or "-" end,
+	walkspeed = function() local h = __hum() return h and __num(h.WalkSpeed) or "-" end,
+	jump = function() local h = __hum() return h and __num(h.JumpPower) or "-" end,
+	pos = function()
+		local h, ch = __hum()
+		local r = ch and ch:FindFirstChild("HumanoidRootPart")
+		if r then
+			local p = r.Position
+			return __num(p.X) .. ", " .. __num(p.Y) .. ", " .. __num(p.Z)
+		end
+		return "-"
+	end,
+	state = function() local h = __hum() return h and h:GetState().Name or "-" end,
+}
+for k, f in pairs(__V) do __I[k] = f() end
+local function __lf(s)
+	return (tostring(s):gsub("{(%w+)}", function(k)
+		if __V[k] then return MK1 .. k .. MK2 end
+		return __I[k]
+	end))
+end
+local function __live(c)
+	local list = {}
+	local function scan()
+		if not c.Frame then return end
+		for _, o in ipairs(c.Frame:GetDescendants()) do
+			if (o:IsA("TextLabel") or o:IsA("TextButton")) and not list[o] and string.find(o.Text, MK1, 1, true) then
+				list[o] = o.Text
+			end
+		end
+	end
+	local function apply()
+		for o, tpl in pairs(list) do
+			if o.Parent then
+				o.Text = (string.gsub(tpl, MK1 .. "(%w+)" .. MK2, function(k)
+					local f = __V[k]
+					return f and f() or ""
+				end))
+			else
+				list[o] = nil
+			end
+		end
+	end
+	scan()
+	apply()
+	task.spawn(function()
+		local n = 0
+		while c.Frame and c.Frame.Parent do
+			task.wait(0.5)
+			n = n + 1
+			if n < 10 or n % 6 == 0 then scan() end
+			apply()
+		end
+	end)
+end`;
+const ind=(a,n)=>a.map(l=>l===''?l:'\t'.repeat(n)+l);
+function generate(){U={};const w=S.win,L=[];
+const wc=['Title = '+lstr(w.Title||'Aurora'),'Subtitle = '+lstr(w.Subtitle||''),'Width = '+(+w.Width||820),'Height = '+(+w.Height||500),'Loading = '+(!!w.Loading)];
+if(w.Loading&&+w.LoadTime)wc.push('LoadTime = '+(+w.LoadTime));
+if(/^[A-Za-z0-9]+$/.test(w.Keybind||''))wc.push('Keybind = Enum.KeyCode.'+w.Keybind);
+if(!w.GlobalSearch)wc.push('GlobalSearch = false');
+L.push('local Window = Library:CreateWindow({');wc.forEach(x=>L.push('\t'+x+','));L.push('})');
+if(w.Theme)L.push('pcall(function() Library:SetTheme('+lstr(w.Theme)+') end)');
+S.tabs.forEach(t=>{L.push('','do -- 标签页：'+t.name.replace(/\n/g,' '));L.push('\tlocal Tab = Window:AddTab({Name = '+lstr(t.name)+(t.desc?', Description = '+lstr(t.desc):'')+'})');
+t.boxes.forEach(b=>{U.cv=true;L.push('\tdo -- 下拉菜单：'+b.name.replace(/\n/g,' '));
+const c=['Name = '+ts(b.name)];if(b.desc)c.push('Description = '+ts(b.desc));if(b.icon)c.push('Icon = '+lstr(b.icon));if(b.color)c.push('Color = '+lstr(b.color));if(b.right)c.push('Right = '+ts(b.right));if(b.badge)c.push('Badge = '+ts(b.badge));if(!b.open)c.push('Open = false');
+L.push('\t\tlocal box = Tab:AddCollapse({');c.forEach(x=>L.push('\t\t\t'+x+','));L.push('\t\t})');L.push('\t\tlocal cv = __canvas(box, '+Math.round(b.h)+')');
+b.items.forEach(it=>ind(genItem(it),2).forEach(l=>L.push(l)));L.push('\tend')});
+L.push('end')});
+if(w.Settings)L.push('','pcall(function() Library:BuildSettings(Window) end)');
+const pre=[];if(U.fmt)pre.push(FMT_LUA);if(U.cv)pre.push(CV_LUA);if(U.dl)pre.push(DL_LUA);if(U.cover)pre.push(COVER_LUA);if(U.live)pre.push(LIVE_LUA);
+const mode=$('#gmode').value;let o=['-- Aurora 搭建器 v3 生成'];
+if(mode==='alone')o.push('local Library = getgenv().AuroraLib','assert(Library, "请先执行 Aurora 库文件（并在 return Library 上一行加 getgenv().AuroraLib = Library）")');
+else if(mode==='ext')o.push('local Library = loadstring(game:HttpGet('+lstr($('#gurl').value||'https://你的库链接')+'))()');
+const body=[].concat(pre,pre.length?['']:[],L);
+if(mode==='embed')o=o.concat(['-- 把这一整段粘贴到库文件的 return Library 上一行，并把 local RUN_DEMO 改成 false','do'],ind(body,1),['end']);else o=o.concat(body);
+return o.join('\n')}
+function openGen(){$('#modal').classList.add('on');refreshGen()}
+function refreshGen(){const m=$('#gmode').value;$('#gurl').style.display=m==='ext'?'':'none';
+$('#gtip').textContent={alone:'用法：库文件里 return Library 上一行加 getgenv().AuroraLib = Library，并把 RUN_DEMO 改成 false；先执行库，再单独执行这段代码。',embed:'用法：粘贴到库文件 return Library 的上一行，RUN_DEMO 改成 false。',ext:'用法：填入你托管的库文件 raw 链接，直接单独执行。'}[m];try{$('#gout').value=generate()}catch(err){$('#gout').value='-- 生成出错，把下面这几行发给我\n'+err.message+'\n'+String(err.stack||'').split('\n').slice(0,6).join('\n')}}
+$('#gmode').onchange=refreshGen;$('#gurl').oninput=refreshGen;$('#gclose').onclick=()=>$('#modal').classList.remove('on');
+$('#gcopy').onclick=()=>{const t=$('#gout');t.select();const v=t.value;(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(()=>toast('已复制'),()=>{document.execCommand('copy');toast('已复制')})};
+$('#gdl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$('#gout').value],{type:'text/plain'}));a.download='aurora_ui.lua';a.click()};
+/* ---------- init ---------- */
+S=loadS();if(!S){loadDemo()}else{S.cur=clamp(S.cur||0,0,S.tabs.length-1);}
+(function palette(){const g={};for(const k in COMP){(g[COMP[k].g]=g[COMP[k].g]||[]).push(k)}let h='';for(const n in g)h+=`<h4>${n}</h4><div class="pal">`+g[n].map(k=>`<button class="b" data-add="${k}">${COMP[k].n}</button>`).join('')+'</div>';$('#palette').innerHTML=h})();
+all();setPane('mid');
+</script>
+<style>
+.bg:after{content:"↕ 按住上下拖动，调整菜单高度"}
+</style>
+<script>
+(function(){
+/* 1. 新变量 {remaining} = 卡密剩余时间 */
+VARS.push(['remaining','卡密剩余时间','3643天 06:21:15']);
+SAMPLE.remaining='3643天 06:21:15';
+COMP.info.f.push(['v_remaining','卡密剩余时间','chk']);
+const WD={KeyFile:'kc_p1.dat',KeyApi:'https://chinesekey.onrender.com/api/key-time'};
+
+/* 2. 旧工程缺字段会报错，载入时补全 */
+function fixS(){
+  S.win=Object.assign({},defState().win,WD,S.win||{});
+  S.tabs.forEach(t=>{t.boxes=t.boxes||[];t.boxes.forEach(b=>{
+    b.items=(b.items||[]).filter(i=>COMP[i.type]);
+    b.items.forEach(i=>{i.p=Object.assign({},JSON.parse(JSON.stringify(COMP[i.type].d)),i.p||{})});
+  })});
+}
+
+/* 3. 窗口设置里加两个框 */
+const _wi=winInsp;
+winInsp=function(){return _wi()+'<h3 style="margin-top:14px">卡密剩余时间</h3>'
+  +F('w',['KeyFile','卡密文件名','text'],S.win)
+  +F('w',['KeyApi','查询接口地址','text'],S.win)
+  +'<div class="hint">文字里写 {remaining} 就会显示倒计时。</div>'};
+
+/* 4. 输入图片链接时，图片加载完不再抢走输入焦点 */
+imgL=function(id,im){const f=findItem(id);if(!f)return;const it=f.item;
+  if(it.p.lock===false||!im.naturalWidth)return;
+  const r=im.naturalHeight/im.naturalWidth;
+  if(Math.abs((it.ratio||0)-r)<0.002)return;
+  it.ratio=r;const capH=it.p.caption?22:0;
+  it.h=clamp(Math.round(it.w*CWpx()*r)+capH,18,2000);
+  fit(f.box,it);save();renderStage();syncGeo(it)};
+
+/* 5. 缩小菜单高度时，组件不再被挤压叠在一起 */
+startBox=function(e,id){e.preventDefault();const b=findBox(id);if(!b)return;snap();
+  const o=b.h,sy=e.clientY;
+  const need=Math.max(60,...b.items.map(i=>i.y+i.h+4));
+  drag={moved:false};
+  const cvEl=stage.querySelector('[data-cv="'+id+'"]');
+  const mv=ev=>{drag.moved=true;b.h=Math.round(clamp(o+(ev.clientY-sy)/K,need,2000));if(cvEl)cvEl.style.height=b.h+'px'};
+  const up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);
+    const d=drag;drag=null;lastUp=Date.now();if(d.moved)save();renderStage();renderInspector()};
+  window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up)};
+
+/* 6. 生成代码：支持 {remaining} 实时倒计时 */
+const keyLua=(f,a)=>`__I.remaining = "加载中"
+task.spawn(function()
+	local ok, err = pcall(function()
+		local hs = game:GetService("HttpService")
+		local k = readfile(${lstr(f)}):gsub("%s", ""):upper()
+		local rq = request or http_request or (syn and syn.request) or (http and http.request)
+		local r = rq({
+			Url = ${lstr(a)},
+			Method = "POST",
+			Headers = {["Content-Type"] = "application/json"},
+			Body = hs:JSONEncode({key = k, hwid = __I.hwid}),
+		})
+		local d = hs:JSONDecode(r.Body or "")
+		assert(r.StatusCode == 200 and d.ok, "bad response")
+		if d.permanent then __I.remaining = "永久" return end
+		if not d.activated then __I.remaining = "未激活" return end
+		local deadline = os.clock() + (tonumber(d.remaining_seconds) or 0)
+		while true do
+			local left = math.max(0, math.ceil(deadline - os.clock()))
+			__I.remaining = left
+			if left <= 0 then break end
+			task.wait(1)
+		end
+		__I.remaining = "已到期"
+	end)
+	if not ok then
+		__I.remaining = "未知"
+		warn("[Aurora] 卡密时间获取失败：", err)
+	end
+end)`;
+const REM=`__V.remaining = function()
+	local v = __I.remaining
+	if type(v) == "number" then
+		return string.format("%d天 %02d:%02d:%02d", math.floor(v / 86400), math.floor(v % 86400 / 3600), math.floor(v % 3600 / 60), v % 60)
+	end
+	return tostring(v or "未知")
+end`;
+const _gi=genItem;
+genItem=function(it){const o=_gi(it);let hit=false;
+  for(let i=0;i<o.length;i++){const l=o[i];
+    if(l.indexOf('{remaining}')<0)continue;
+    if(l.indexOf('__f(')>-1)o[i]=l.split('__f(').join('__lf(');
+    if(o[i].indexOf('__lf(')>-1)hit=true}
+  if(hit){U.fmt=U.live=true;
+    if(it.type!=='image'&&!o.some(l=>l.indexOf('__live(c)')>-1))o.splice(o.length-1,0,'\t__live(c)')}
+  return o};
+const _gen=generate;
+generate=function(){
+  let s=_gen();
+  /* 变量名允许带下划线 */
+  s=s.split('{(%w+)}').join('{([%w_]+)}').split('"(%w+)"').join('"([%w_]+)"');
+  if(s.indexOf('{remaining}')<0)return s;
+  const w=S.win,pre=(t,x)=>x.split('\n').map(l=>l?t+l:l).join('\n');
+  s=s.replace(/^([ \t]*)local function __f\(s\)/m,(m,t)=>pre(t,keyLua(w.KeyFile||WD.KeyFile,w.KeyApi||WD.KeyApi))+'\n\n'+m);
+  s=s.replace(/^([ \t]*)local function __lf\(s\)/m,(m,t)=>pre(t,REM)+'\n'+m);
+  return s};
+
+fixS();save();all();
+})();
+</script>
+</body>
+</html>

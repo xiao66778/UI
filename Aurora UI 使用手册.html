@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aurora UI 使用手册</title>
+<meta name="claude:search" content="Aurora UI 是一套 Roblox Lua 界面库（灵动岛风格）的中文使用手册。每个组件都把一行代码拆成多行并逐行注释，新手可以照着复制搭建窗口、标签页、按钮、开关、滑条、下拉框、配置保存和聊天页。深色紫调，左侧目录。另含可视化搭建器的用法，以及卡密剩余时间倒计时的写法。">
+<style>
+:root{--bg:#f4f3fb;--panel:#fff;--code:#1a1a2e;--line:#dedcf0;--tx:#1d1b33;--sub:#5d5a7a;--ac:#5b53e6;--ac2:#9a5cf0;--ok:#1f9d72;--warn:#b7791f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d0d17;--panel:#161625;--code:#0a0a12;--line:#2a2a42;--tx:#ecebf8;--sub:#9a98b8;--ac:#8a84ff;--ac2:#b98cff;--ok:#73d8af;--warn:#ebc47a}}
+:root[data-theme="dark"]{--bg:#0d0d17;--panel:#161625;--code:#0a0a12;--line:#2a2a42;--tx:#ecebf8;--sub:#9a98b8;--ac:#8a84ff;--ac2:#b98cff;--ok:#73d8af;--warn:#ebc47a}
+html{scroll-behavior:smooth;scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.8 "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
+.wrap{display:grid;grid-template-columns:210px minmax(0,1fr);max-width:1080px;margin:0 auto}
+nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:28px 16px;border-right:1px solid var(--line)}
+nav b{display:block;font-size:17px;margin-bottom:14px}
+nav a{display:block;padding:5px 10px;border-radius:8px;color:var(--sub);text-decoration:none;font-size:14px}
+nav a:hover,nav a:focus-visible{background:var(--panel);color:var(--tx);outline:none}
+nav small{display:block;margin:14px 10px 4px;color:var(--sub);font-size:12px}
+main{padding:36px 28px 80px;min-width:0}
+.hero{padding:10px 0 34px;border-bottom:1px solid var(--line)}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.2;margin:0 0 12px;letter-spacing:.5px}
+.hero p{max-width:34em;color:var(--sub);margin:0 0 22px}
+.island{width:232px;height:36px;border-radius:18px;background:var(--code);color:#ecebf8;border:1px solid var(--line);overflow:hidden;cursor:pointer;position:relative;transition:width .6s cubic-bezier(.3,1.3,.5,1),height .6s cubic-bezier(.3,1.3,.5,1),border-radius .6s;display:block;text-align:left;font:inherit;padding:0}
+.island .bar{display:flex;align-items:center;gap:8px;height:36px;padding:0 14px;font-size:12px;white-space:nowrap}
+.island i{width:8px;height:8px;border-radius:50%;background:#73d8af;box-shadow:0 0 0 0 #73d8af88;animation:pu 3s infinite}
+@keyframes pu{70%,100%{box-shadow:0 0 0 8px #73d8af00}}
+.island .win{opacity:0;padding:6px 16px 16px;font-size:13px;transition:opacity .3s}
+.island .win div{background:#ffffff0f;border-radius:10px;padding:9px 12px;margin-top:8px;display:flex;justify-content:space-between}
+.island .win em{font-style:normal;color:#8a84ff}
+.island.open{width:min(340px,100%);height:190px;border-radius:24px}
+.island.open .win{opacity:1;transition-delay:.25s}
+.hint{font-size:12px;color:var(--sub);margin-top:8px}
+section{padding-top:44px}
+h2{font-size:26px;margin:0 0 6px;display:flex;align-items:center;gap:10px}
+h2::before{content:"";width:5px;height:22px;border-radius:3px;background:linear-gradient(var(--ac),var(--ac2))}
+h3{font-size:17px;margin:28px 0 6px}
+p{margin:8px 0}
+.lead{color:var(--sub)}
+code.i{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;color:var(--ac)}
+.pre{position:relative;margin:12px 0}
+pre{margin:0;background:var(--code);color:#e6e5f5;border-radius:14px;padding:16px 18px;overflow-x:auto;font:13px/1.85 ui-monospace,Menlo,Consolas,"PingFang SC",monospace;tab-size:4}
+pre .c{color:#7e7c9c}pre .s{color:#9ee0a0}pre .k{color:#c8a2ff}pre .n{color:#f0b37a}
+.cp{position:absolute;top:8px;right:8px;background:#ffffff14;color:#ecebf8;border:0;border-radius:8px;padding:4px 10px;font:12px inherit;cursor:pointer}
+.cp:hover,.cp:focus-visible{background:#ffffff28;outline:none}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tag{display:inline-block;font-size:12px;padding:1px 9px;border-radius:99px;margin:0 6px 4px 0}
+.tag.no{background:#e5596a22;color:#e5596a}.tag.yes{background:#73d8af22;color:var(--ok)}
+.tw{overflow-x:auto;margin:12px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:460px}
+th,td{padding:8px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}th{color:var(--sub);font-weight:600;font-size:13px}
+td:first-child{white-space:nowrap;color:var(--ac);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.note{border-left:4px solid var(--warn);background:var(--panel);border-radius:0 12px 12px 0;padding:10px 16px;margin:14px 0}
+.note.ok{border-color:var(--ok)}
+@media(max-width:820px){.wrap{grid-template-columns:1fr}nav{position:static;height:auto;display:flex;gap:4px;overflow-x:auto;border:0;border-bottom:1px solid var(--line);padding:14px 12px}nav b,nav small{display:none}nav a{white-space:nowrap}main{padding:20px 16px 60px}.pair{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav aria-label="目录">
+<b>Aurora UI</b>
+<small>入门</small>
+<a href="#start">快速开始</a><a href="#window">创建窗口</a><a href="#tab">标签页</a><a href="#read">怎么读代码</a>
+<small>组件</small>
+<a href="#basic">按钮与开关</a><a href="#input">滑条与输入</a><a href="#choose">选择类</a><a href="#show">展示类</a><a href="#box">折叠与自定义</a><a href="#ctl">控制组件</a>
+<small>进阶</small>
+<a href="#rich">富文本与颜色</a><a href="#notify">通知与窗口</a><a href="#theme">主题与配置</a><a href="#chat">设置页与聊天</a><a href="#builder">搭建器</a><a href="#key">卡密剩余时间</a><a href="#faq">常见问题</a>
+</nav>
+<main>
+
+<header class="hero">
+<h1>Aurora UI 使用手册</h1>
+<p>一套 Roblox 的 Lua 界面库，收起是灵动岛，展开是窗口。这份手册里，一行能写完的代码都被拆成了一项一行，每行后面写了它是干什么的，照着抄就能搭出来。</p>
+<button class="island" id="isl" aria-expanded="false" aria-label="点击展开或收起演示">
+<span class="bar"><i></i>Roblox 游戏名　60 FPS · 40 ms</span>
+<span class="win"><div>主页<em>已选中</em></div><div>自动执行<em>开</em></div><div>速度<em>16</em></div></span>
+</button>
+<div class="hint">点上面的胶囊，看看它展开的样子。</div>
+</header>
+
+<section id="start">
+<h2>快速开始</h2>
+<p class="lead">Aurora 由几段代码拼成一个文件。按这个顺序粘贴，缺一段就会报错：</p>
+<div class="tw"><table><tr><th>顺序</th><th>内容</th><th>作用</th></tr>
+<tr><td>1</td><td>Part 1</td><td>核心：动画、主题、配置保存</td></tr>
+<tr><td>2</td><td>Part 2</td><td>窗口外壳、灵动岛、加载动画</td></tr>
+<tr><td>3</td><td>Part 3</td><td>标签页与基础组件</td></tr>
+<tr><td>4</td><td>Part 5</td><td>搜索、折叠框、富文本等扩展组件</td></tr>
+<tr><td>5</td><td>Part 4</td><td>设置页（<code class="i">BuildSettings</code>）</td></tr>
+<tr><td>6</td><td>Part 6</td><td>聊天页（<code class="i">AddChatTab</code>）</td></tr>
+<tr><td>7</td><td>你自己的界面</td><td>最后一行必须是 <code class="i">return Library</code></td></tr></table></div>
+<div class="note"><b>do 和 end 要成对。</b>每个 <code class="i">do</code> 前面都得有一个 <code class="i">end</code> 收尾。粘贴后脚本什么都不显示、也不报错，十有八九是少了一个 <code class="i">end</code>，或者同一段内容粘贴了两遍。</div>
+<p>最小的完整例子，只有 4 步：</p>
+<div class="pre"><pre>-- 第 1 步：创建窗口
+local Window = Library:CreateWindow({
+    Title = "我的脚本",
+})
+
+-- 第 2 步：添加一个标签页
+local Tab = Window:AddTab({
+    Name = "主页",
+})
+
+-- 第 3 步：往标签页里放一个按钮
+Tab:AddButton({
+    Name       = "打招呼",
+    ButtonText = "点我",
+    Callback   = function()
+        print("你好！")
+    end,
+})
+
+-- 第 4 步：文件最后一行
+return Library</pre></div>
+</section>
+
+<section id="window">
+<h2>创建窗口</h2>
+<p class="lead">窗口是一切的起点，只需要创建一次。所有参数都是可选的，不写就用默认值。</p>
+<div class="pre"><pre>local Window = Library:CreateWindow({
+    Title          = "Aurora",              -- 左上角大标题
+    Subtitle       = "Personal workspace",  -- 标题下面的小字
+    Width          = 820,                   -- 窗口宽度（像素）
+    Height         = 500,                   -- 窗口高度（像素）
+    Keybind        = Enum.KeyCode.RightShift, -- 展开 / 收起的快捷键
+    Loading        = true,                  -- 是否显示全屏加载动画
+    LoadTime       = 3.4,                   -- 加载动画持续几秒
+    LoadingSteps   = {                      -- 加载时依次显示的文字
+        "准备界面",
+        "整理组件",
+        "即将进入",
+    },
+    StartMinimized = false,                 -- true = 一开始就收成灵动岛
+    Locked         = false,                 -- true = 一开始就锁定位置
+    GameName       = "我的游戏",            -- 灵动岛上显示的名字，不写则自动取游戏名
+    GlobalSearch   = true,                  -- false = 关闭左侧「搜索」页
+})</pre></div>
+<p>顶栏右侧三个按钮：<b>锁</b>锁定后不能拖动和缩放，<b>横杠</b>收成灵动岛，<b>叉</b>关闭。窗口右下角可以拖动缩放，拖顶栏可以移动。</p>
+</section>
+
+<section id="tab">
+<h2>标签页</h2>
+<p class="lead">标签页就是左侧的一个个菜单项，每页里放自己的组件。</p>
+<div class="pre"><pre>local Tab = Window:AddTab({
+    Name        = "视觉",        -- 左侧菜单上的名字
+    Description = "颜色与显示",  -- 右边顶栏标题下的小字
+    Search      = true,          -- false = 这一页不显示顶部搜索条
+})</pre></div>
+<p>之后所有组件都用 <code class="i">Tab:AddXxx({...})</code> 的写法加进去，上下按添加顺序排列。想切换页面可以用 <code class="i">Window:SelectTab("视觉")</code>。</p>
+</section>
+
+<section id="read">
+<h2>怎么读这份手册里的代码</h2>
+<p class="lead">看到一长串写在一行里的代码别慌，它只是把几样东西挤在了一起。同样的按钮，两种写法完全等价：</p>
+<div class="pair">
+<div><span class="tag no">挤在一行</span><div class="pre"><pre>Tab:AddButton({Name="打招呼",ButtonText="点我",Callback=function() print("你好") end})</pre></div></div>
+<div><span class="tag yes">拆开来看</span><div class="pre"><pre>Tab:AddButton({
+    Name       = "打招呼",
+    ButtonText = "点我",
+    Callback   = function()
+        print("你好")
+    end,
+})</pre></div></div>
+</div>
+<p>三个小规律就够用了：</p>
+<div class="tw"><table><tr><th>写法</th><th>意思</th></tr>
+<tr><td>Tab:AddXxx( { ... } )</td><td>「在这个标签页里加一个 Xxx 组件」，花括号里是它的设置</td></tr>
+<tr><td>名字 = 值,</td><td>一项设置。名字固定，值你来填，每项末尾加逗号</td></tr>
+<tr><td>Callback = function(v) ... end</td><td>「用户操作后要做什么」。<code class="i">v</code> 是新的值（开关是 true/false，滑条是数字）</td></tr>
+<tr><td>-- 文字</td><td>注释，只给人看，程序会忽略。你可以随便删</td></tr></table></div>
+</section>
+
+<section id="basic">
+<h2>按钮与开关</h2>
+
+<h3>分区标题 AddSection</h3>
+<p>用来把一页里的组件分组，左边有一条彩色竖线。</p>
+<div class="pre"><pre>Tab:AddSection("常用功能")</pre></div>
+
+<h3>按钮 AddButton</h3>
+<div class="pre"><pre>Tab:AddButton({
+    Name        = "发送通知",          -- 左边的标题
+    Description = "点一下试试",        -- 标题下的灰色小字（可省略）
+    ButtonText  = "发送",              -- 右边按钮上的字
+    Style       = "Soft",              -- 样式：不写=主色，"Soft"=浅色，"Danger"=红色
+    Callback    = function()           -- 点击后执行
+        Library:Notify({
+            Title   = "Aurora",
+            Content = "你点了按钮",
+        })
+    end,
+})</pre></div>
+
+<h3>开关 AddToggle</h3>
+<div class="pre"><pre>local autoRun = Tab:AddToggle({
+    Name        = "自动执行",
+    Description = "打开后每秒执行一次",
+    Default     = false,                -- 初始状态：true 开 / false 关
+    Flag        = "AutoRun",            -- 起个名字，配置保存时会记住它
+    Callback    = function(on)          -- on 是 true 或 false
+        print("现在是：", on)
+    end,
+})
+
+autoRun:Set(true)     -- 用代码把它打开
+print(autoRun:Get())  -- 读取当前状态</pre></div>
+<div class="note ok"><b>Flag 是什么？</b>给组件起个唯一的名字。起了名字，它的值就会被写进配置文件，下次打开自动恢复。不需要保存的组件可以不写。</div>
+</section>
+
+<section id="input">
+<h2>滑条与输入</h2>
+
+<h3>滑条 AddSlider</h3>
+<div class="pre"><pre>Tab:AddSlider({
+    Name      = "移动速度",
+    Min       = 16,        -- 最小值
+    Max       = 100,       -- 最大值
+    Increment = 1,         -- 每次变化多少（0.05 就是两位小数）
+    Default   = 16,        -- 初始值
+    Suffix    = " 格",     -- 数字后面的单位（可省略）
+    Flag      = "Speed",
+    Callback  = function(value)
+        print("速度：", value)
+    end,
+})</pre></div>
+<p>滑条右上角的数字框也能直接输入。</p>
+
+<h3>步进器 AddStepper</h3>
+<p>左右两个小按钮加减数字，长按会越变越快。</p>
+<div class="pre"><pre>Tab:AddStepper({
+    Name     = "文字大小",
+    Min      = 8,
+    Max      = 28,
+    Step     = 1,          -- 每点一下加减多少
+    Default  = 14,
+    Suffix   = "px",
+    Callback = function(value)
+        print(value)
+    end,
+})</pre></div>
+
+<h3>输入框 AddTextbox</h3>
+<div class="pre"><pre>Tab:AddTextbox({
+    Name        = "玩家名",
+    Placeholder = "输入名字",   -- 没填内容时的灰色提示
+    Default     = "",           -- 初始文字
+    Width       = 150,          -- 输入框宽度
+    Numeric     = false,        -- true = 只能输入数字
+    MaxLength   = 20,           -- 最多几个字
+    Callback    = function(text)  -- 点别处（失去焦点）时触发
+        print("你输入了：", text)
+    end,
+})</pre></div>
+
+<h3>按键绑定 AddKeybind</h3>
+<div class="pre"><pre>Tab:AddKeybind({
+    Name     = "快捷键",
+    Default  = "E",          -- 默认按键，写键名字符串
+    Mode     = "Press",      -- "Press" 按一下触发；"Toggle" 开/关切换；"Hold" 按住期间为 true
+    Callback = function()
+        print("按下了快捷键")
+    end,
+})</pre></div>
+</section>
+
+<section id="choose">
+<h2>选择类</h2>
+
+<h3>下拉框 AddDropdown</h3>
+<div class="pre"><pre>local dd = Tab:AddDropdown({
+    Name        = "目标",
+    Options     = {            -- 所有选项
+        "最近",
+        "最低血量",
+        "随机",
+    },
+    Default     = "最近",      -- 默认选中；多选时写成表 {"最近","随机"}
+    Multi       = false,       -- true = 可以多选
+    Searchable  = nil,         -- 不写：选项超过 8 个自动出现搜索框
+    Placeholder = "请选择",    -- 还没选时显示的字
+    Flag        = "Target",
+    Callback    = function(choice)  -- 单选给字符串，多选给一个表
+        print(choice)
+    end,
+})
+
+dd:Refresh({"新选项1", "新选项2"})  -- 换掉全部选项</pre></div>
+
+<h3>选项条 AddChips</h3>
+<p>和下拉框一样的用法，但所有选项直接摊开，一眼可见，适合 3 到 8 个选项。</p>
+<div class="pre"><pre>Tab:AddChips({
+    Name     = "显示内容",
+    Options  = {"名称", "距离", "血量"},
+    Multi    = true,                  -- 允许多选
+    Default  = {"名称", "距离"},
+    Callback = function(list)
+        print(#list, "项被选中")
+    end,
+})</pre></div>
+
+<h3>取色器 AddColorPicker</h3>
+<div class="pre"><pre>Tab:AddColorPicker({
+    Name        = "高亮颜色",
+    Description = "点开选颜色",
+    Default     = Color3.fromRGB(255, 120, 140),  -- 初始颜色
+    Flag        = "EspColor",
+    Callback    = function(color)                 -- color 是 Color3
+        print(color)
+    end,
+})</pre></div>
+</section>
+
+<section id="show">
+<h2>展示类</h2>
+<p class="lead">这些组件只显示信息，不需要用户操作。</p>
+
+<h3>段落 AddParagraph 与标签 AddLabel</h3>
+<div class="pre"><pre>Tab:AddParagraph({
+    Title   = "小提示",             -- 粗体标题，可省略
+    Content = "这里写一大段说明文字，会自动换行。",
+})
+
+Tab:AddLabel("一行简短的文字")</pre></div>
+
+<h3>高亮提示条 AddHighlight</h3>
+<div class="pre"><pre>Tab:AddHighlight({
+    Title = "服务器状态",
+    Text  = "运行正常",
+    Type  = "Success",   -- Info 蓝 / Success 绿 / Warning 黄 / Danger 红
+})</pre></div>
+
+<h3>进度条与状态 AddProgress / AddStatus</h3>
+<div class="pre"><pre>local bar = Tab:AddProgress({
+    Name    = "加载进度",
+    Min     = 0,
+    Max     = 100,
+    Default = 0,
+})
+bar:Set(60)   -- 设置为 60%
+
+local st = Tab:AddStatus({
+    Name   = "服务状态",
+    Text   = "待机",
+    Status = "Info",      -- Info / Good / Warn / Bad
+})
+st:Set("运行中", "Good")  -- 改文字和颜色</pre></div>
+
+<h3>数据磁贴 AddStat 与徽章 AddBadge</h3>
+<div class="pre"><pre>local stat = Tab:AddStat({
+    Columns = 3,                        -- 一行放几个
+    Items   = {
+        { Label = "FPS",  Value = "60", Color = "Good" },
+        { Label = "延迟", Value = "40", Color = "Warn" },
+        { Label = "人数", Value = "20", Color = "Accent" },
+    },
+})
+stat:SetValue("FPS", 58)               -- 按 Label 改数字
+
+Tab:AddBadge({
+    Items = {
+        "普通徽章",
+        { Text = "新", Color = "Good" },
+    },
+})</pre></div>
+
+<h3>图片、头像、代码块</h3>
+<div class="pre"><pre>Tab:AddImage({
+    Image   = "rbxassetid://123456",   -- 图片 ID，纯数字也行
+    Height  = 140,
+    Caption = "图片说明",
+    Fit     = "Crop",                  -- Crop 裁切 / Fit 完整显示 / Stretch 拉伸
+})
+
+Tab:AddAvatar({
+    Username    = "Roblox",            -- 或写 UserId = 1
+    Mode        = "Head",              -- Head 头像 / Bust 半身 / Full 全身
+    Description = "官方账号",
+})
+
+Tab:AddCode({
+    Name = "示例脚本",
+    Code = 'print("hello")',           -- 自动 Lua 语法着色，带复制按钮
+})</pre></div>
+
+<h3>文字 AddText 与 3D 模型 AddModelViewer</h3>
+<div class="pre"><pre>Tab:AddText({
+    Text     = "渐变色的大标题",
+    Size     = 20,
+    Font     = "Round",     -- Round / Bold / Regular / Code
+    Align    = "Center",    -- Left / Center / Right
+    Gradient = true,        -- 用主题的两种强调色做渐变
+    Card     = false,       -- true = 放进一个卡片里
+})
+
+Tab:AddModelViewer({
+    Height     = 230,
+    AutoRotate = true,      -- 空闲时自己转
+    -- UserId  = 1,         -- 不写就是你自己的角色
+})</pre></div>
+</section>
+
+<section id="box">
+<h2>折叠与自定义</h2>
+
+<h3>折叠框 AddCollapse</h3>
+<p>折叠框本身也是一个小容器，里面能放任何组件，用<b>它返回的变量</b>去添加，而不是 Tab。</p>
+<div class="pre"><pre>local box = Tab:AddCollapse({
+    Name        = "高级选项",
+    Description = "平时用不到",
+    Icon        = "⚙",          -- 左边的小图标（文字符号）
+    Color       = "Accent",     -- 图标和竖线的颜色
+    Badge       = 3,            -- 右边的小数字（可省略）
+    Open        = false,        -- 一开始是否展开
+})
+
+box:AddToggle({                 -- 注意是 box，不是 Tab
+    Name = "穿墙显示",
+})
+box:AddSlider({
+    Name = "距离",
+    Min  = 0,
+    Max  = 500,
+})</pre></div>
+<p>折叠框可以套折叠框。还有一个更简单的 <code class="i">Tab:AddGroup({ Name = "分组", Open = true })</code>，用法完全相同。</p>
+
+<h3>多按钮 AddActions</h3>
+<div class="pre"><pre>Tab:AddActions({
+    Name    = "配置管理",
+    Buttons = {
+        { Text = "保存", Callback = function() print("保存") end },
+        { Text = "载入", Style = "Soft",   Callback = function() print("载入") end },
+        { Text = "删除", Style = "Danger", Callback = function() print("删除") end },
+    },
+})</pre></div>
+
+<h3>自定义 AddCustom</h3>
+<p>给你一个空白框，想放什么放什么。</p>
+<div class="pre"><pre>Tab:AddCustom({
+    Height = 80,
+    Card   = true,                       -- 带卡片底色
+    Build  = function(frame, tab)        -- frame 就是那个空白框
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.fromScale(1, 1)
+        label.BackgroundTransparency = 1
+        label.Text = "这是我自己做的"
+        label.TextColor3 = Color3.new(1, 1, 1)
+        label.Parent = frame
+    end,
+})</pre></div>
+</section>
+
+<section id="ctl">
+<h2>控制组件</h2>
+<p class="lead">每个 <code class="i">AddXxx</code> 都会返回一个对象，存进变量就能在之后控制它。</p>
+<div class="tw"><table><tr><th>方法</th><th>作用</th><th>适用</th></tr>
+<tr><td>:Get()</td><td>读取当前值</td><td>开关、滑条、下拉框、输入框……</td></tr>
+<tr><td>:Set(值)</td><td>用代码改值，会触发 Callback</td><td>同上</td></tr>
+<tr><td>:Set(值, true)</td><td>改值但<b>不</b>触发 Callback（静默）</td><td>同上</td></tr>
+<tr><td>:SetVisible(false)</td><td>隐藏或显示</td><td>所有组件</td></tr>
+<tr><td>:SetDisabled(true)</td><td>禁用，点不动</td><td>大部分组件</td></tr>
+<tr><td>:Destroy()</td><td>删除这个组件</td><td>所有组件</td></tr></table></div>
+<div class="pre"><pre>local tg = Tab:AddToggle({ Name = "演示" })
+
+tg:SetVisible(false)     -- 先藏起来
+tg:SetDisabled(true)     -- 变灰不可点
+tg:Set(true, true)       -- 静默打开，不触发 Callback</pre></div>
+</section>
+
+<section id="rich">
+<h2>富文本与颜色</h2>
+<p class="lead">AddRichText 里可以用方括号标记给文字上色、加粗。</p>
+<div class="pre"><pre>Tab:AddRichText({
+    Text = "[b]加粗[/b] [i]斜体[/i] [u]下划线[/u][br]"
+        .. "[c=Accent]主题色[/c] [c=#ff8800]自定义色[/c][br]"
+        .. "[size=20]大字[/size]",
+})</pre></div>
+<div class="tw"><table><tr><th>标记</th><th>效果</th></tr>
+<tr><td>[b] [i] [u] [s]</td><td>加粗 / 斜体 / 下划线 / 删除线，用 [/b] 等收尾</td></tr>
+<tr><td>[c=颜色]…[/c]</td><td>文字颜色，颜色见下表</td></tr>
+<tr><td>[size=18]…[/size]</td><td>文字大小</td></tr>
+<tr><td>[br]</td><td>换行</td></tr></table></div>
+<p>凡是有 <code class="i">Color</code> 的地方，都可以写这几种颜色：</p>
+<div class="tw"><table><tr><th>写法</th><th>例子</th></tr>
+<tr><td>主题色名</td><td>"Accent" "Accent2" "Good" "Warn" "Bad" "Text" "SubText" "Muted"，换主题时它会跟着变</td></tr>
+<tr><td>别名</td><td>"Info" "Success" "Warning" "Danger"</td></tr>
+<tr><td>十六进制</td><td>"#FF8800"</td></tr>
+<tr><td>Color3</td><td>Color3.fromRGB(255, 136, 0)</td></tr></table></div>
+</section>
+
+<section id="notify">
+<h2>通知与窗口</h2>
+
+<h3>发通知</h3>
+<p>窗口展开时是右上角的卡片，收成灵动岛时会变成岛上的一条提示。</p>
+<div class="pre"><pre>Library:Notify({
+    Title    = "保存成功",
+    Content  = "配置已写入",
+    Type     = "Success",   -- Info / Success / Warning / Danger
+    Duration = 3,           -- 停留几秒
+})</pre></div>
+
+<h3>窗口控制</h3>
+<div class="tw"><table><tr><th>代码</th><th>作用</th></tr>
+<tr><td>Window:Minimize()</td><td>收成灵动岛</td></tr>
+<tr><td>Window:Expand()</td><td>展开</td></tr>
+<tr><td>Window:Toggle()</td><td>展开 / 收起切换</td></tr>
+<tr><td>Window:SetLocked(true)</td><td>锁定拖动与缩放</td></tr>
+<tr><td>Window:SelectTab("主页")</td><td>切换到某个标签页</td></tr>
+<tr><td>Window:Destroy()</td><td>关闭窗口（带关闭动画）</td></tr></table></div>
+</section>
+
+<section id="theme">
+<h2>主题与配置</h2>
+
+<h3>换主题和强调色</h3>
+<p>内置主题：Graphite、Obsidian、Violet、Frost、Emerald、Sakura、Amber、Crimson。</p>
+<div class="pre"><pre>Library:SetTheme("Sakura")                       -- 换主题
+Library:SetAccent(Color3.fromRGB(255, 120, 140)) -- 单独改强调色
+Library:SetAccent(nil)                           -- 取消，回到主题自带的颜色
+
+-- 自己做一个新主题：底色、强调色、第二强调色
+Library:RegisterTheme(
+    "Ocean",
+    Color3.fromRGB(14, 24, 40),
+    Color3.fromRGB(60, 160, 255),
+    Color3.fromRGB(150, 210, 255)
+)</pre></div>
+
+<h3>保存与读取配置</h3>
+<p>所有写了 <code class="i">Flag</code> 的组件，加上主题、窗口大小和位置，都会一起保存。</p>
+<div class="pre"><pre>Library:SaveConfig("default")      -- 保存成名为 default 的配置
+Library:LoadConfig("default")      -- 读取
+Library:DeleteConfig("default")    -- 删除
+print(Library:ListConfigs())       -- 列出所有已保存的配置
+
+Library:SetAutoSave("autosave")    -- 开启自动保存（改动 1 秒后自动写入）
+Library:SetAutoSave(nil)           -- 关闭
+
+local code = Library:ExportString()   -- 导出成一段文字，可以发给朋友
+Library:ImportString(code)            -- 导入别人发的配置</pre></div>
+<div class="note">保存依赖执行器的 <code class="i">writefile</code> 等文件功能。执行器不支持时，上面的函数会返回 false 和原因，不会让脚本崩溃。</div>
+</section>
+
+<section id="chat">
+<h2>设置页与聊天</h2>
+
+<h3>一行加好设置页</h3>
+<p>主题、强调色、锁定、界面大小、动画速度、配置导入导出，已经做成现成的一页了。</p>
+<div class="pre"><pre>Library:BuildSettings(Window)</pre></div>
+<p>可选传入第二个参数改名字：<code class="i">Library:BuildSettings(Window, { Name = "设置", Description = "外观与配置" })</code>。</p>
+
+<h3>加聊天页</h3>
+<p>需要你自己部署的三个服务地址（世界频道、好友中心、私聊）。执行器必须支持 <code class="i">request</code>。</p>
+<div class="pre"><pre>Library.AddChatTab(Window, {
+    World = "https://你的世界频道地址",
+    Hub   = "https://你的好友中心地址",
+    DM    = "https://你的私聊地址",
+    Name  = "聊天",              -- 标签页名字，可省略
+    Height = 330,                -- 聊天区域高度，可省略
+})</pre></div>
+</section>
+
+<section id="builder">
+<h2>搭建器：拖一拖就生成代码</h2>
+<p class="lead">搭建器是一个单文件网页（Aurora 搭建器 v3），手机或电脑浏览器直接打开就能用。你在里面把下拉菜单摆好，点「生成代码」，它会替你写好整段 Lua，不用手写每个 <code class="i">AddXxx</code>。</p>
+
+<h3>界面分三栏</h3>
+<div class="tw"><table><tr><th>位置</th><th>作用</th></tr>
+<tr><td>左：组件</td><td>点「＋ 下拉菜单」新建，再点下面的组件，放进当前菜单</td></tr>
+<tr><td>中：画布</td><td>所见即所得。顶部有标签页切换、缩放、自动对齐</td></tr>
+<tr><td>右：属性</td><td>改选中组件的文字、颜色、位置、大小；什么都没选时是窗口设置</td></tr></table></div>
+<p>手机屏幕窄，三栏会变成底部的三个按钮：<b>组件 / 画布 / 属性</b>，点一下切换。</p>
+
+<h3>五步做出一个界面</h3>
+<ol>
+<li>点左边的「＋ 下拉菜单」，画布上出现一个空菜单。</li>
+<li>点左边的组件（按钮、开关、滑块……），它会进到刚才那个菜单里。</li>
+<li>在画布上拖动组件摆位置，拖四周的小圆点改大小。</li>
+<li>在右边「属性」里改文字、颜色，以及点击后要执行的 Lua。</li>
+<li>点右上角「生成代码」，复制，粘贴进你的脚本。</li>
+</ol>
+
+<h3>画布上怎么操作</h3>
+<div class="tw"><table><tr><th>动作</th><th>效果</th></tr>
+<tr><td>点一下组件</td><td>选中，四周出现 8 个圆点</td></tr>
+<tr><td>按住组件拖动</td><td>移动，不会拖出菜单范围</td></tr>
+<tr><td>拖圆点</td><td>缩放（图片默认锁定比例）</td></tr>
+<tr><td>拖菜单底部的虚线条</td><td>调整菜单高度，最矮只能到最低的组件底边</td></tr>
+<tr><td>自动对齐</td><td>把歪的、挤在一起的组件排整齐</td></tr>
+<tr><td>撤销 / 示例 / 清空</td><td>顶部按钮。清空也能撤销</td></tr>
+<tr><td>导出 / 导入工程</td><td>把整个画布存成一段文字，换设备也能接着做</td></tr></table></div>
+
+<h3>在文字里插入变量</h3>
+<p>属性里任何文字框都能写 <code class="i">{变量名}</code>，生成的代码会在游戏里换成真实内容。属性栏顶部有一排按钮，点一下就插入。</p>
+<div class="tw"><table><tr><th>类型</th><th>变量</th></tr>
+<tr><td>启动时读一次</td><td>{username} {displayname} {userid} {hwid} {accountage} {gamename} {placeid} {jobid} {executor} {device}</td></tr>
+<tr><td>每 0.5 秒刷新</td><td>{time} {date} {players} {fps} {ping} {health} {maxhealth} {walkspeed} {jump} {pos} {state} {remaining}</td></tr></table></div>
+<p><code class="i">{remaining}</code> 是卡密剩余时间，详见下一节。</p>
+
+<h3>三种生成方式</h3>
+<div class="tw"><table><tr><th>方式</th><th>怎么用</th></tr>
+<tr><td>独立运行</td><td>先执行库文件，再单独执行生成的代码</td></tr>
+<tr><td>嵌入库文件</td><td>整段粘贴到库文件 <code class="i">return Library</code> 的上一行</td></tr>
+<tr><td>外链库</td><td>填入库文件的 raw 链接，生成的代码自己去下载库</td></tr></table></div>
+
+<h3>读懂生成的代码</h3>
+<p>生成的代码很规整，每个组件是一个 <code class="i">do ... end</code> 小块：</p>
+<div class="pre"><pre>do -- 下拉菜单：常用功能
+    local box = Tab:AddCollapse({
+        Name = "常用功能",
+    })
+    local cv = __canvas(box, 200)        -- 在菜单里铺一块 200 像素高的画布
+    do
+        local c = __slot(cv, 0.01, 8, 0.48, 46):AddToggle({
+            Name = "自动收集",
+        })
+        __fill(c)                        -- 让组件填满这个格子
+    end
+end</pre></div>
+<p><code class="i">__slot(cv, 0.01, 8, 0.48, 46)</code> 里的五个数依次是：</p>
+<div class="tw"><table><tr><th>位置</th><th>含义</th></tr>
+<tr><td>cv</td><td>放在哪块画布上</td></tr>
+<tr><td>0.01</td><td>离左边多远，占整行宽度的比例（0.01 就是 1%）</td></tr>
+<tr><td>8</td><td>离顶部多少像素</td></tr>
+<tr><td>0.48</td><td>宽度，占整行的比例（0.48 就是 48%）</td></tr>
+<tr><td>46</td><td>高度，像素</td></tr></table></div>
+<div class="note"><b>粘贴新代码前，先把旧的整段删掉。</b>每次生成的都是完整的一段，新旧叠在一起，同样的界面会出现两份，还容易少一个 <code class="i">end</code> 导致什么都不显示。</div>
+</section>
+
+<section id="key">
+<h2>卡密剩余时间</h2>
+<p class="lead">在任何文字里写 <code class="i">{remaining}</code>，界面上就会显示成每秒走动的倒计时，比如 <code class="i">3643天 06:21:15</code>。</p>
+<div class="tw"><table><tr><th>显示</th><th>什么时候</th></tr>
+<tr><td>3643天 06:21:15</td><td>卡密已激活，正在倒计时</td></tr>
+<tr><td>永久</td><td>永久卡</td></tr>
+<tr><td>未激活</td><td>卡密还没激活</td></tr>
+<tr><td>已到期</td><td>倒计时走到 0</td></tr>
+<tr><td>加载中</td><td>正在向服务器查询</td></tr>
+<tr><td>未知</td><td>查询失败，原因看下面的常见问题</td></tr></table></div>
+<p>要用它，需要三样东西：</p>
+<div class="tw"><table><tr><th>需要</th><th>说明</th></tr>
+<tr><td>卡密文件</td><td>卡密验证脚本写在执行器 workspace 里的文件，默认叫 kc_p1.dat</td></tr>
+<tr><td>查询接口</td><td>一个 POST 接口，收 key 和 hwid，返回 JSON：ok、permanent、activated、remaining_seconds</td></tr>
+<tr><td>request 函数</td><td>执行器要支持 request 或 http_request</td></tr></table></div>
+<p>用搭建器的话，在「窗口设置」里填卡密文件名和接口地址，文字里写 <code class="i">{remaining}</code>，或者在「我的信息」里勾上「卡密剩余时间」，剩下的它会自动生成。</p>
+
+<h3>不用搭建器，手写怎么加</h3>
+<p>第 1 步：在 <code class="i">__I.hwid</code> 那行的<b>下面</b>加这一段。它在后台向服务器查一次，然后每秒把剩余秒数减 1：</p>
+<div class="pre"><pre>__I.remaining = "加载中"                  -- 先显示「加载中」
+task.spawn(function()                     -- 放到后台去做，不卡界面
+    local ok, err = pcall(function()      -- 出错也不会让整个脚本崩
+        local hs = game:GetService("HttpService")
+        local key = readfile("kc_p1.dat"):gsub("%s", ""):upper()  -- 读卡密，去空白，转大写
+        local rq = request or http_request or (syn and syn.request) or (http and http.request)
+        local r = rq({
+            Url     = "https://你的接口地址/api/key-time",
+            Method  = "POST",
+            Headers = {["Content-Type"] = "application/json"},
+            Body    = hs:JSONEncode({ key = key, hwid = __I.hwid }),
+        })
+        local d = hs:JSONDecode(r.Body or "")
+        assert(r.StatusCode == 200 and d.ok, "bad response")
+        if d.permanent then __I.remaining = "永久" return end
+        if not d.activated then __I.remaining = "未激活" return end
+        local deadline = os.clock() + (tonumber(d.remaining_seconds) or 0)
+        while true do                     -- 每秒算一次还剩多少秒
+            local left = math.max(0, math.ceil(deadline - os.clock()))
+            __I.remaining = left
+            if left &lt;= 0 then break end
+            task.wait(1)
+        end
+        __I.remaining = "已到期"
+    end)
+    if not ok then
+        __I.remaining = "未知"
+        warn("[Aurora] 卡密时间获取失败：", err)   -- 原因会打印在控制台
+    end
+end)</pre></div>
+<p>第 2 步：在 <code class="i">for k, f in pairs(__V) do __I[k] = f() end</code> 那行的<b>下面</b>加这一段，把秒数换成「天 时:分:秒」：</p>
+<div class="pre"><pre>__V.remaining = function()
+    local v = __I.remaining
+    if type(v) == "number" then            -- 是数字就换算
+        return string.format(
+            "%d天 %02d:%02d:%02d",
+            math.floor(v / 86400),          -- 天
+            math.floor(v % 86400 / 3600),   -- 时
+            math.floor(v % 3600 / 60),      -- 分
+            v % 60                          -- 秒
+        )
+    end
+    return tostring(v or "未知")           -- 不是数字就原样显示文字
+end</pre></div>
+<p>第 3 步：在要显示的文字里写 <code class="i">{remaining}</code>，比如 <code class="i">[c=Muted]卡密剩余时间[/c]  {remaining}</code>。</p>
+<div class="note"><b>变量名里不能有下划线。</b>所以这里叫 <code class="i">remaining</code>，不要改回 <code class="i">remaining_seconds</code>，否则界面上会原样显示花括号。</div>
+</section>
+
+<section id="faq">
+<h2>常见问题</h2>
+<h3>运行后什么都没出现，也没报错</h3>
+<p>多半是语法错误导致整个脚本没有编译。检查 <code class="i">do</code> 和 <code class="i">end</code> 是否成对、有没有把同一段内容粘贴了两遍。想看到真正的报错，可以这样执行：</p>
+<div class="pre"><pre>local fn, err = loadstring(源码)
+print(fn, err)   -- 有语法错误时，err 会写出是第几行</pre></div>
+<h3>富文本里的 {变量} 显示成原样</h3>
+<p>搭建器生成的 <code class="i">{名字}</code> 占位符只认字母和数字，名字里有下划线（比如 <code class="i">{remaining_seconds}</code>）就不会被替换。改成纯字母名字，如 <code class="i">{remaining}</code>。</p>
+<h3>折叠框里的组件加不进去</h3>
+<p>往折叠框里加东西要用<b>折叠框返回的变量</b>（上面例子里的 <code class="i">box</code>），写成 <code class="i">Tab:AddXxx</code> 会加到页面上而不是框里。</p>
+<h3>改了组件值，Callback 没触发</h3>
+<p>用 <code class="i">:Set(值, true)</code> 是静默修改，不会触发 Callback。想触发就不要写第二个参数 <code class="i">true</code>。</p>
+<h3>卡密剩余时间显示「未知」</h3>
+<p>打开执行器控制台，找以 <code class="i">[Aurora] 卡密时间获取失败</code> 开头的那一行，后面就是原因：</p>
+<div class="tw"><table><tr><th>控制台里的内容</th><th>怎么办</th></tr>
+<tr><td>找不到文件 / readfile</td><td>卡密文件名不对，或不在执行器的 workspace 里</td></tr>
+<tr><td>Can't parse JSON</td><td>服务器返回的不是 JSON，多半是免费服务器在休眠。先在浏览器打开服务地址唤醒，等一会再执行</td></tr>
+<tr><td>bad response</td><td>接口返回了错误：卡密或 hwid 不对，或接口路径写错</td></tr></table></div>
+<h3>搭建器生成的界面出现了两份</h3>
+<p>新旧两段代码都粘贴进去了。把旧的整段（从注释 <code class="i">-- Aurora 搭建器 v3 生成</code> 开始到它的 <code class="i">end</code>）删掉，只留一份。</p>
+</section>
+
+</main>
+</div>
+<script>
+(function(){
+var isl=document.getElementById("isl");
+isl.addEventListener("click",function(){var o=isl.classList.toggle("open");isl.setAttribute("aria-expanded",o)});
+var KW=/^(local|function|end|true|false|nil|return|if|then|else|for|do|in|and|or|not)$/;
+document.querySelectorAll("pre").forEach(function(p){
+var raw=p.textContent;
+var h=raw.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+h=h.replace(/(--[^\n]*)|("[^"\n]*"|'[^'\n]*')|\b([A-Za-z_]+)\b|\b(\d+\.?\d*)\b/g,function(m,c,s,w,n){
+if(c)return'<span class="c">'+c+"</span>";
+if(s)return'<span class="s">'+s+"</span>";
+if(w&&KW.test(w))return'<span class="k">'+w+"</span>";
+if(n)return'<span class="n">'+n+"</span>";
+return m});
+p.innerHTML=h;
+var b=document.createElement("button");
+b.className="cp";b.textContent="复制";
+b.addEventListener("click",function(){
+var done=function(){b.textContent="已复制";setTimeout(function(){b.textContent="复制"},1200)};
+try{navigator.clipboard.writeText(raw).then(done,function(){})}catch(e){}
+});
+p.parentNode.appendChild(b);
+});
+})();
+</script>
+</body>
+</html>
