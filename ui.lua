@@ -960,8 +960,8 @@ end
 -- ====================================================================
 function Library:CreateWindow(cfg)
     cfg = cfg or {}
-    local Title    = tostring(cfg.Title or "Aurora")
-    local Subtitle = tostring(cfg.Subtitle or "Personal workspace")
+    local Title    = tostring(cfg.Title or "xiaokonghub")
+    local Subtitle = tostring(cfg.Subtitle or "汉化脚本")
     local safeName = Title:gsub("%W", "")
 
     local W0, H0 = Library.Solve(cfg.Width or 820, cfg.Height or 500, ASPECT)
