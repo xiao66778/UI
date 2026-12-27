@@ -10,6 +10,7 @@ local UserInputService   = game:GetService("UserInputService")
 local GuiService         = game:GetService("GuiService")
 local CoreGui            = game:GetService("CoreGui")
 local HttpService        = game:GetService("HttpService")
+local StatsService       = game:GetService("Stats")
 local MarketplaceService = game:GetService("MarketplaceService")
 local TextService        = game:GetService("TextService")
 local LocalPlayer        = Players.LocalPlayer
@@ -41,6 +42,20 @@ local function lerp(a, b, t) return a + (b - a) * t end
 local function smooth(t) t = clamp(t, 0, 1) return t * t * (3 - 2 * t) end
 local function even(n) return floor(n / 2 + 0.5) * 2 end
 
+local function firstChar(value)
+    local text = tostring(value or "")
+    if text == "" then return "" end
+    if utf8 and utf8.offset then
+        local ok, second = pcall(utf8.offset, text, 2)
+        if ok and second then return text:sub(1, second - 1) end
+        if ok then return text end
+    end
+    -- Keep the logo valid even on executors without a utf8 library.
+    local b = text:byte(1)
+    local n = (b and b >= 240) and 4 or (b and b >= 224) and 3 or (b and b >= 192) and 2 or 1
+    return text:sub(1, math.min(n, #text))
+end
+
 function Library:Connect(signal, fn)
     local c = signal:Connect(fn)
     table.insert(self._conns, c)
@@ -50,6 +65,11 @@ end
 -- compact instance builder: New("Frame", {Size=..., Parent=...}, {children})
 local function New(class, props, children)
     local inst = Instance.new(class)
+    local destination = props and props.Parent
+    if destination and destination:IsA("Folder") and destination:GetAttribute("AuroraColumns") then
+        local route = Library._routeColumn
+        if route then destination = route(destination, props) end
+    end
     if props then
         for k, v in pairs(props) do
             if k ~= "Parent" then inst[k] = v end
@@ -58,7 +78,7 @@ local function New(class, props, children)
     if children then
         for _, c in ipairs(children) do c.Parent = inst end
     end
-    if props and props.Parent then inst.Parent = props.Parent end
+    if destination then inst.Parent = destination end
     return inst
 end
 
@@ -87,8 +107,6 @@ local function MakeTheme(base, accent, accent2, textTint)
     T.Shell       = base
     T.Panel       = base:Lerp(WHITE, 0.045)
     T.Card        = base:Lerp(WHITE, 0.085)
-    T.CardHead    = base:Lerp(accent, 0.14):Lerp(WHITE, 0.10)
-    T.Side        = base:Lerp(accent, 0.06):Lerp(WHITE, 0.03)
     T.CardHover   = base:Lerp(WHITE, 0.125)
     T.CardActive  = base:Lerp(accent, 0.20):Lerp(WHITE, 0.04)
     T.Input       = base:Lerp(BLACK, 0.22)
@@ -110,7 +128,7 @@ end
 
 Library.ThemeOrder = { "Graphite", "Obsidian", "Violet", "Frost", "Emerald", "Sakura", "Amber", "Crimson" }
 Library.Themes = {
-    Graphite = MakeTheme(Color3.fromRGB(12, 12, 19), Color3.fromRGB(118, 112, 255), Color3.fromRGB(176, 106, 255)),
+    Graphite = MakeTheme(Color3.fromRGB(7, 9, 18), Color3.fromRGB(118, 140, 255), Color3.fromRGB(176, 106, 255)),
     Obsidian = MakeTheme(Color3.fromRGB(8, 8, 10),    Color3.fromRGB(70, 190, 255),  Color3.fromRGB(150, 222, 255), Color3.fromRGB(250, 250, 252)),
     Violet   = MakeTheme(Color3.fromRGB(24, 19, 36),  Color3.fromRGB(176, 140, 255), Color3.fromRGB(212, 192, 255)),
     Frost    = MakeTheme(Color3.fromRGB(19, 29, 46),  Color3.fromRGB(94, 202, 250),  Color3.fromRGB(165, 224, 252)),
@@ -139,19 +157,6 @@ do
     end
 end
 
-
--- 默认主题按截图取色：近黑深蓝底 + 蓝紫强调色（不受上面的染色影响）
-do
-    local g, c = Library.Themes.Graphite, Color3.fromRGB
-    g.Shell, g.Panel, g.Side   = c(13, 15, 22), c(13, 15, 22), c(20, 23, 33)
-    g.Card, g.CardHead         = c(21, 24, 36), c(35, 41, 59)
-    g.CardHover, g.CardActive  = c(29, 33, 49), c(31, 36, 53)
-    g.Input, g.Off             = c(16, 18, 28), c(34, 39, 57)
-    g.Border, g.BorderHi       = c(37, 43, 62), c(60, 68, 96)
-    g.Text, g.SubText, g.Muted = c(236, 239, 248), c(160, 166, 188), c(108, 116, 142)
-    g.Accent, g.Accent2        = c(134, 158, 242), c(176, 106, 255)
-    g.AccentGlow, g.OnAccent   = c(87, 103, 157), c(14, 16, 24)
-end
 
 Library.ThemeName = "Graphite"
 Library.AccentOverride = nil          -- Color3 or nil
@@ -368,11 +373,13 @@ end
 --    The window is now height-driven and its width is capped by an
 --    aspect ceiling, then centered.
 -- ====================================================================
-Library.IsTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+Library.IsTouch = UserInputService.TouchEnabled
 
 function Library.TopSafe()
     local inset = GuiService:GetGuiInset().Y
-    return math.max(inset, Library.IsTouch and 58 or 40)
+    -- Delta on a phone can report TouchEnabled together with KeyboardEnabled.
+    -- Touch is the reliable signal for the 58px Roblox icon bar.
+    return math.max(inset, UserInputService.TouchEnabled and 58 or 40)
 end
 
 function Library.Viewport()
@@ -385,26 +392,36 @@ function Library.Solve(reqW, reqH, opts)
     opts = opts or {}
     local vp = Library.Viewport()
     local top = Library.TopSafe()
-    local availH = vp.Y - top - 14
-    local availW = vp.X - 28
+    local availW = math.max(1, vp.X - 24)
+    local availH = math.max(1, vp.Y - top - 14)
+    reqW = math.max(1, tonumber(reqW) or 720)
+    reqH = math.max(1, tonumber(reqH) or 460)
+    -- Preserve the public Solve options while scaling the rectangle as a whole.
     local minAspect = opts.MinAspect or 1.30
     local maxAspect = opts.MaxAspect or 1.85
+    local requestedAspect = reqW / reqH
+    if requestedAspect > maxAspect then
+        reqW = reqH * maxAspect
+    elseif requestedAspect < minAspect then
+        reqH = reqW / minAspect
+    end
 
-    local H = clamp(reqH or 460, math.min(260, availH), availH)
-    local W = clamp(reqW or 720, math.min(440, availW), availW)
-
-    -- aspect ceiling: never wider than H * maxAspect
-    W = math.min(W, floor(H * maxAspect))
-    -- aspect floor: on tall/narrow screens do not become a tall tube
-    if W / H < minAspect then H = math.min(H, floor(W / minAspect)) end
-
-    return even(W), even(H), top, vp
+    -- Fit the requested rectangle as a whole.  Scaling width and height
+    -- independently produced the old wide, short ribbon on 20:9 screens.
+    local scale = math.min(1, availW / reqW, availH / reqH)
+    local W = math.floor(reqW * scale + 0.5)
+    local H = math.floor(reqH * scale + 0.5)
+    W = clamp(W, 1, availW)
+    H = clamp(H, 1, availH)
+    return W, H, top, vp
 end
 
 -- sidebar width as a function of the window width
 function Library.SideWidth(W)
-    if W >= 560 then return 160 end
-    return even(clamp(W * 0.28, 128, 160))
+    if W < 360 then return math.max(56, math.floor(W * 0.30 + 0.5)) end
+    if W >= 680 then return 160 end
+    if W >= 560 then return 150 end
+    return math.max(112, math.min(148, math.floor(W * 0.27 + 0.5)))
 end
 
 -- ====================================================================
@@ -589,7 +606,7 @@ end
 --[[
     AURORA UI  v7  ·  PART 2/4  ·  SHELL · ISLAND · LOADER · MOTION   (v5 look)
     * One morphing shell: island <-> window (spring driven)
-    * Content has a fixed size inside the shell and is clipped by a rounded CanvasGroup,
+    * Content has a fixed size inside the shell and is clipped by rounded Frame hosts,
       so corners always wrap the content while it grows or shrinks
     * v5 look: gradient shell, rim light sweep, inset rounded panel, soft fades at page edges
     * v5 loader (pure frames, no image assets), v5 notification cards, v5 pulse dot
@@ -600,10 +617,10 @@ end
 -- 8. SHARED CONSTANTS & HELPERS
 -- ====================================================================
 local ISLAND_W, ISLAND_H, ISLAND_R = 224, 42, 21
-local WIN_R      = 14
-local ISLAND_TOP = 8           -- 灵动岛距屏幕最上沿（在顶栏中间）
+local WIN_R, PANEL_R, PANEL_INSET  = 24, 16, 8
+local ROOT_TOP  = 6
 local TAP_SLOP  = 6
-local ASPECT    = { MinAspect = 1.2, MaxAspect = 1.85 }
+local ASPECT    = { MinAspect = 1.1, MaxAspect = 2.0 }
 local SHOW_CLOSED_TEXT = true          -- false = no "已关闭" word during close
 
 local function IsPointer(input)
@@ -799,7 +816,7 @@ local function RunLoader(cfg, alive, onReveal)
         BackgroundColor3 = Color3.fromRGB(28, 36, 52), Parent = orbit,
     }, { New("UICorner", { CornerRadius = UDim.new(0.32, 0) }), Stroke(1, 0.6, accent) })
     local glyph = Txt({
-        Size = UDim2.new(1, 0, 1, 0), Text = string.upper(string.sub(title, 1, 1)),
+        Size = UDim2.new(1, 0, 1, 0), Text = string.upper(firstChar(title)),
         Font = Enum.Font.FredokaOne, TextSize = math.max(14, S(25)), TextColor3 = textC, Parent = core,
     })
 
@@ -969,87 +986,6 @@ local function RunLoader(cfg, alive, onReveal)
     end)
 end
 
--- ---------- 图标库（lucide，和 WindUI 用的是同一套：Footagesus/Icons） ----------
-Library.IconUrl = "https://raw.githubusercontent.com/Footagesus/Icons/refs/heads/main/lucide/dist/Icons.lua"
-do
-    local pack, state, waiting = nil, 0, {}
-    -- 异步下载一次；下载失败就一直显示线框方块，不影响界面
-    function Library.OnIcons(fn)
-        if pack then fn(pack) return end
-        if state == 2 then return end
-        waiting[#waiting + 1] = fn
-        if state == 1 then return end
-        state = 1
-        task.spawn(function()
-            local ok, res = pcall(function() return loadstring(game:HttpGet(Library.IconUrl))() end)
-            local list = waiting
-            waiting = {}
-            if ok and type(res) == "table" then
-                pack, state = res, 0
-                for _, f in ipairs(list) do pcall(f, res) end
-            else
-                state = 2
-                warn("[Aurora] 图标库下载失败: " .. tostring(res))
-            end
-        end)
-    end
-end
-
--- 图标：lucide 名字（"house" / "lucide:house"）、数字 / rbx...=图片、其他字符=文字符号、nil=线框方块
--- 返回 holder, paint(color)
-function Library.MakeIcon(parent, icon, size)
-    local holder = Frm({ Name = "Icon", Size = UDim2.new(0, size, 0, size), BackgroundTransparency = 1, Parent = parent })
-    local color, apply = WHITE, nil
-    local function paint(c)
-        color = c
-        if apply then apply(c) end
-    end
-    local function image(asset)
-        local img = New("ImageLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Image = asset, Parent = holder })
-        apply = function(c) img.ImageColor3 = c end
-        apply(color)
-    end
-    local function text(str)
-        local t = Txt({ Size = UDim2.new(1, 0, 1, 0), Text = str, TextSize = size - 2, Font = Enum.Font.FredokaOne, Parent = holder })
-        apply = function(c) t.TextColor3 = c end
-        apply(color)
-    end
-    local function square()
-        local box = Frm({
-            Name = "Placeholder", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
-            Size = UDim2.new(0, size - 5, 0, size - 5), BackgroundTransparency = 1, Parent = holder,
-        }, { Corner(4) })
-        local st = Stroke(1.6, 0, color); st.Parent = box
-        apply = function(c) st.Color = c end
-        return box
-    end
-
-    local str = icon ~= nil and tostring(icon) or ""
-    local name = str:match("^lucide:(.+)$") or str:match("^%l[%l%d%-]+$")
-    if type(icon) == "number" then
-        image("rbxassetid://" .. icon)
-    elseif str:match("^rbx") then
-        image(str)
-    elseif name then
-        local box = square()
-        Library.OnIcons(function(pack)
-            if not holder.Parent then return end
-            local asset = pack[name]
-            if asset then
-                box:Destroy()
-                image(asset)
-            else
-                warn("[Aurora] 没有这个图标: " .. name)
-            end
-        end)
-    elseif str ~= "" then
-        text(str)
-    else
-        square()
-    end
-    return holder, paint
-end
-
 -- ====================================================================
 -- 10. WINDOW: UNIFIED SUPER SHELL
 -- ====================================================================
@@ -1062,6 +998,7 @@ function Library:CreateWindow(cfg)
     local W0, H0 = Library.Solve(cfg.Width or 720, cfg.Height or 460, ASPECT)
 
     local gui = Library.Mount(Instance.new("ScreenGui"))
+    gui.IgnoreGuiInset = true
     gui.Name = "Aurora_" .. safeName
 
     local Root = New("Frame", {
@@ -1095,31 +1032,27 @@ function Library:CreateWindow(cfg)
     local function RootSize()
         local s = Root.AbsoluteSize
         if s.X < 2 or s.Y < 2 then
-            s = Library.Viewport() - Vector2.new(0, GuiService:GetGuiInset().Y)
+            s = Library.Viewport()
         end
         return s
     end
 
-    -- Root 坐标以顶栏下沿为 0；inset 报小了时再往下让，避免盖住 Roblox 图标栏
-    local function TopPad()
-        return math.max(0, Library.TopSafe() - GuiService:GetGuiInset().Y)
-    end
-    local function IslandMinY()
-        return ISLAND_TOP + ISLAND_H * 0.5 - GuiService:GetGuiInset().Y
-    end
-
     local function ClampCenter(cx, cy, w, h)
         local rs = RootSize()
-        cx = clamp(cx, w * 0.5 + 8, rs.X - w * 0.5 - 8)
-        cy = clamp(cy, h * 0.5 + TopPad() + 4, rs.Y - h * 0.5 - 4)
+        local top = Library.TopSafe()
+        local minX, maxX = w * 0.5 + 8, rs.X - w * 0.5 - 8
+        local minY, maxY = top + h * 0.5 + 8, rs.Y - h * 0.5 - 8
+        if minX > maxX then cx = rs.X * 0.5 else cx = clamp(cx, minX, maxX) end
+        if minY > maxY then cy = (top + rs.Y) * 0.5 else cy = clamp(cy, minY, maxY) end
         return cx, cy
     end
 
     do
         local rs = RootSize()
-        Window.CX, Window.CY = ClampCenter(rs.X * 0.5, rs.Y * 0.5 + 4, W0, H0)
+        local top = Library.TopSafe()
+        Window.CX, Window.CY = ClampCenter(rs.X * 0.5, top + (rs.Y - top) * 0.5, W0, H0)
         Window.IX = rs.X * 0.5
-        Window.IY = IslandMinY()
+        Window.IY = top + ISLAND_H * 0.5 + 4
     end
 
     -- =================================================================
@@ -1144,6 +1077,7 @@ function Library:CreateWindow(cfg)
     }, {
         Corner(ISLAND_R),
         shellStroke,
+        New("UIGradient", { Color = ColorSequence.new(WHITE, Color3.fromRGB(196, 198, 206)), Rotation = 90 }),
     })
     Library:Bind(Shell, "BackgroundColor3", "Shell")
     Library:Bind(shellStroke, "Color", "Border")
@@ -1180,51 +1114,58 @@ function Library:CreateWindow(cfg)
     })
 
     local IslandLogo = Frm({
-        Position = UDim2.new(0, 6, 0, 6), Size = UDim2.new(0, 30, 0, 30), Parent = IslandIdle,
+        Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(30, 30),
+        BorderSizePixel = 0, Parent = IslandIdle,
+    }, { Corner(15) })
+    Library:Bind(IslandLogo, "BackgroundColor3", "Input")
+    local IslandLogoText = Txt({
+        Size = UDim2.fromScale(1, 1), Font = Enum.Font.FredokaOne,
+        Text = string.upper(firstChar(Title)), TextSize = 12, Parent = IslandLogo,
+    })
+    local IslandRing = Frm({
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 1, Parent = IslandLogo,
     }, { Corner(999) })
-    Library:Bind(IslandLogo, "BackgroundColor3", "Card")
-    local ring = Frm({
-        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
-        Size = UDim2.new(0, 14, 0, 14), BackgroundTransparency = 1, Parent = IslandLogo,
+    local islandStroke = Stroke(3, 0, WHITE)
+    islandStroke.Parent = IslandRing
+    Library:Bind(islandStroke, "Color", "Accent")
+    local islandSpin = New("UIGradient", {
+        Transparency = NumberSequence.new(0, 0.9), Parent = islandStroke,
+    })
+    local IslandDot = Frm({
+        Position = UDim2.fromOffset(27, 27), Size = UDim2.fromOffset(6, 6),
+        BackgroundColor3 = Library:Token("Good"), ZIndex = 3, Parent = IslandIdle,
     }, { Corner(999) })
-    local ringStroke = Stroke(3, 0, WHITE); ringStroke.Parent = ring
-    Library:Bind(ringStroke, "Color", "Accent")
-    local spin = New("UIGradient", { Transparency = NumberSequence.new(0, 0.9), Parent = ringStroke })
+
+    local IslandBars = {}
+    for i = 1, 4 do
+        local bar = Frm({
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(1, -74 + (i - 1) * 7, 0.5, 0),
+            Size = UDim2.fromOffset(4, 4), BackgroundColor3 = WHITE, Parent = IslandIdle,
+        }, {
+            Corner(999),
+            New("UIGradient", {
+                Rotation = 90,
+                Color = ColorSequence.new(Color3.fromRGB(140, 190, 255), Color3.fromRGB(176, 106, 255)),
+            }),
+        })
+        IslandBars[i] = bar
+    end
 
     local IslandGame = Txt({
-        Position = UDim2.new(0, 46, 0, 0), Size = UDim2.new(1, -124, 1, 0),
-        Text = tostring(cfg.GameName or "Roblox"), TextSize = 13,
+        Position = UDim2.fromOffset(46, 0), Size = UDim2.new(1, -124, 1, 0),
+        Font = Enum.Font.GothamBold, Text = tostring(cfg.GameName or "Roblox"), TextSize = 13,
         TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left, Parent = IslandIdle,
     })
     Library:Bind(IslandGame, "TextColor3", "Text")
 
-    local bars, barH, barGrads = {}, {}, {}
-    for i = 1, 4 do
-        local b = Frm({
-            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, -74 + (i - 1) * 7, 0.5, 0),
-            Size = UDim2.new(0, 4, 0, 8), BackgroundColor3 = WHITE, Parent = IslandIdle,
-        }, { Corner(999) })
-        barGrads[i] = New("UIGradient", { Rotation = 90, Parent = b })
-        bars[i], barH[i] = b, 8
-    end
-    do
-        local function paintBars()
-            local seq = ColorSequence.new(Library:Token("Accent"), Library:Token("Accent2"))
-            for _, g in ipairs(barGrads) do g.Color = seq end
-        end
-        for _, token in ipairs({ "Accent", "Accent2" }) do
-            local cv = New("Color3Value", { Parent = IslandIdle })
-            Library:Bind(cv, "Value", token)
-            cv.Changed:Connect(paintBars)
-        end
-        paintBars()
-    end
-
-    local IslandFps = Txt({
-        Position = UDim2.new(1, -44, 0, 0), Size = UDim2.new(0, 34, 1, 0),
-        Text = "--", TextSize = 13, Parent = IslandIdle,
+    local IslandStats = Txt({
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, -44, 0.5, 0),
+        Size = UDim2.fromOffset(32, 18), Text = "--", TextSize = 13, Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Right, Parent = IslandIdle,
     })
-    Library:Bind(IslandFps, "TextColor3", "Text")
+    Library:Bind(IslandStats, "TextColor3", "Text")
 
     local IslandToast = New("Frame", {
         Name = "Toast", Size = UDim2.new(1, 0, 1, 0),
@@ -1247,28 +1188,29 @@ function Library:CreateWindow(cfg)
         Text = "", AutoButtonColor = false, ZIndex = 90, Visible = false, Parent = Shell,
     })
 
-    local islandTexts = { IslandGame, IslandFps, ToastIcon, ToastText }
+    local islandTexts = { IslandGame, IslandStats, IslandLogoText, ToastIcon, ToastText }
     local function SetIslandAlpha(a)
         for _, t in ipairs(islandTexts) do t.TextTransparency = 1 - a end
+        IslandDot.BackgroundTransparency = 1 - a
         IslandLogo.BackgroundTransparency = 1 - a
-        ringStroke.Transparency = 1 - a
-        for _, b in ipairs(bars) do b.BackgroundTransparency = 1 - a end
+        IslandRing.Visible = a > 0.01
+        for _, bar in ipairs(IslandBars) do bar.BackgroundTransparency = 1 - a end
     end
 
     -- =================================================================
-    -- BODY: CanvasGroup while moving (rounded clip + fade), plain Frame at rest (sharpest text)
+    -- BODY: plain Frames with rounded clipping; no nested CanvasGroup or UIScale.
     -- Content keeps a FIXED size and is centred, so nothing re-flows while the shell morphs.
     -- =================================================================
-    local AnimHost = New("CanvasGroup", {
+    local AnimHost = New("Frame", {
         Name = "AnimHost", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
-        BorderSizePixel = 0, GroupTransparency = 1, Visible = false, ZIndex = 55, Parent = Shell,
+        BorderSizePixel = 0, ClipsDescendants = true, Visible = false, ZIndex = 55, Parent = Shell,
     }, { Corner(WIN_R) })
     local AnimCorner = AnimHost:FindFirstChildOfClass("UICorner")
 
     local StaticHost = New("Frame", {
         Name = "StaticHost", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
-        BorderSizePixel = 0, Visible = false, ZIndex = 55, Parent = Shell,
-    })
+        BorderSizePixel = 0, ClipsDescendants = true, Visible = false, ZIndex = 55, Parent = Shell,
+    }, { Corner(WIN_R) })
 
     local CENTER = UDim2.new(0.5, 0, 0.5, 0)
     local Content = New("Frame", {
@@ -1300,171 +1242,174 @@ function Library:CreateWindow(cfg)
     -- SIDEBAR (transparent: sits directly on the shell gradient)
     -- =================================================================
     local Sidebar = New("Frame", {
-        Name = "Sidebar", Size = UDim2.new(0, 160, 1, 0), BackgroundTransparency = 1, Parent = Content,
+        Name = "Sidebar", Size = UDim2.new(0, 190, 1, 0), BackgroundTransparency = 1, Parent = Content,
     })
-    do  -- 左侧底色：左边圆角跟随窗口，右边补成直角
-        local bg = Frm({ Size = UDim2.new(1, 0, 1, 0), ZIndex = 0, Parent = Sidebar }, { Corner(WIN_R) })
-        Library:Bind(bg, "BackgroundColor3", "Side")
-        local square = Frm({
-            AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0),
-            Size = UDim2.new(0, WIN_R, 1, 0), Parent = bg,
-        })
-        Library:Bind(square, "BackgroundColor3", "Side")
-        local edge = Frm({
-            AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0),
-            Size = UDim2.new(0, 1, 1, 0), Parent = Sidebar,
-        })
-        Library:Bind(edge, "BackgroundColor3", "Border")
-    end
 
-    do  -- logo · 标题 · 版本号
-        local badge = Frm({
-            Position = UDim2.new(0, 11, 0, 11), Size = UDim2.new(0, 30, 0, 30), Parent = Sidebar,
-        }, { Corner(999) })
-        Library:Bind(badge, "BackgroundColor3", "Accent")
-        local letter = Txt({
-            Size = UDim2.new(1, 0, 1, 0), Font = Enum.Font.FredokaOne,
-            Text = Title:match("^[%z\1-\127\194-\244][\128-\191]*") or "A", TextSize = 16, Parent = badge,
-        })
-        Library:Bind(letter, "TextColor3", "OnAccent")
-        local brandTitle = Txt({
-            Position = UDim2.new(0, 48, 0, 10), Size = UDim2.new(1, -54, 0, 17), Font = Enum.Font.FredokaOne,
-            Text = Title, TextSize = 13, TextTruncate = Enum.TextTruncate.AtEnd,
-            TextXAlignment = Enum.TextXAlignment.Left, Parent = Sidebar,
-        })
-        Library:Bind(brandTitle, "TextColor3", "Text")
-        local brandSub = Txt({
-            Position = UDim2.new(0, 48, 0, 28), Size = UDim2.new(1, -54, 0, 14),
-            Text = cfg.Version and ("v" .. tostring(cfg.Version):gsub("^[vV]", "")) or Subtitle,
-            TextSize = 10, TextTruncate = Enum.TextTruncate.AtEnd,
-            TextXAlignment = Enum.TextXAlignment.Left, Parent = Sidebar,
-        })
-        Library:Bind(brandSub, "TextColor3", "SubText")
-    end
+    local badge = Frm({
+        Position = UDim2.new(0, 14, 0, 16), Size = UDim2.new(0, 32, 0, 32), Parent = Sidebar,
+    }, { Corner(10), New("UIGradient", { Color = ColorSequence.new(WHITE, Color3.fromRGB(200, 205, 228)), Rotation = 45 }) })
+    Library:Bind(badge, "BackgroundColor3", "Accent")
+    Txt({
+        Size = UDim2.new(1, 0, 1, 0), Font = Enum.Font.FredokaOne,
+        Text = string.upper(firstChar(Title)), TextColor3 = Color3.fromRGB(18, 22, 32),
+        TextSize = 16, Parent = badge,
+    })
+
+    local brandTitle = Txt({
+        Position = UDim2.new(0, 54, 0, 15), Size = UDim2.new(1, -60, 0, 17), Font = Enum.Font.FredokaOne,
+        Text = Title, TextSize = 14, TextTruncate = Enum.TextTruncate.AtEnd,
+        TextXAlignment = Enum.TextXAlignment.Left, Parent = Sidebar,
+    })
+    Library:Bind(brandTitle, "TextColor3", "Text")
+    local brandSub = Txt({
+        Position = UDim2.new(0, 54, 0, 33), Size = UDim2.new(1, -58, 0, 14), Font = Enum.Font.GothamBold,
+        Text = (Subtitle ~= "" and (Subtitle .. "  ·  ") or "") .. "v" .. tostring(cfg.Version or Library.Version),
+        TextSize = 10, TextTruncate = Enum.TextTruncate.AtEnd,
+        TextXAlignment = Enum.TextXAlignment.Left, Parent = Sidebar,
+    })
+    Library:Bind(brandSub, "TextColor3", "SubText")
 
     local TabHost = New("Frame", {
-        Name = "TabHost", Position = UDim2.new(0, 6, 0, 52), Size = UDim2.new(1, -12, 1, -110),
-        BackgroundTransparency = 1, ClipsDescendants = true, Parent = Sidebar,
+        Name = "TabHost", Position = UDim2.new(0, 8, 0, 66), Size = UDim2.new(1, -16, 1, -170),
+        BackgroundTransparency = 1, Parent = Sidebar,
     })
     local TabIndicator = Frm({
         Name = "ActiveIndicator", Size = UDim2.new(1, 0, 0, 34), ZIndex = 1, Visible = false, Parent = TabHost,
-    }, { Corner(8) })
+    }, { Corner(9) })
     Library:Bind(TabIndicator, "BackgroundColor3", "CardActive")
+    local indicatorPip = Frm({
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0),
+        Size = UDim2.new(0, 3, 0, 16), Parent = TabIndicator,
+    }, { Corner(999) })
+    Library:Bind(indicatorPip, "BackgroundColor3", "Accent")
 
     local TabList = New("ScrollingFrame", {
         Name = "TabList", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0,
-        ScrollBarThickness = 0, CanvasSize = UDim2.new(0, 0, 0, 0),
+        ScrollBarThickness = 2, ScrollBarImageTransparency = 0.45, CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 2, Parent = TabHost,
     })
     local TabLayout = New("UIListLayout", {
-        Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder, Parent = TabList,
+        Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = TabList,
     })
     Window.TabList = TabList
+    Library:Bind(TabList, "ScrollBarImageColor3", "Accent")
 
-    do  -- 左下角头像卡片
-        local profile = New("Frame", {
-            Name = "Profile", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 7, 1, -7),
-            Size = UDim2.new(1, -14, 0, 46), BorderSizePixel = 0, Parent = Sidebar,
-        }, { Corner(10), Stroke(1, 0.3, WHITE) })
-        Library:Bind(profile, "BackgroundColor3", "Card")
-        Library:Bind(profile:FindFirstChildOfClass("UIStroke"), "Color", "Border")
-        local avatar = New("ImageLabel", {
-            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0),
-            Size = UDim2.new(0, 30, 0, 30), BorderSizePixel = 0, Parent = profile,
-        }, { Corner(999) })
-        Library:Bind(avatar, "BackgroundColor3", "Input")
-        local online = Frm({
-            AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 2, 1, 2), Size = UDim2.new(0, 10, 0, 10),
-            ZIndex = 3, Parent = avatar,
-        }, { Corner(999), Stroke(2, 0, Library:Token("Card")) })
-        Library:Bind(online, "BackgroundColor3", "Good")
-        avatar.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", LocalPlayer.UserId)
-        local dName = Txt({
-            Position = UDim2.new(0, 44, 0, 7), Size = UDim2.new(1, -48, 0, 17), Font = Enum.Font.FredokaOne,
-            Text = LocalPlayer.DisplayName, TextSize = 12, TextTruncate = Enum.TextTruncate.AtEnd,
-            TextXAlignment = Enum.TextXAlignment.Left, Parent = profile,
-        })
-        Library:Bind(dName, "TextColor3", "Text")
-        local uName = Txt({
-            Position = UDim2.new(0, 44, 0, 24), Size = UDim2.new(1, -48, 0, 14),
-            Text = "@" .. LocalPlayer.Name, TextSize = 10, TextTruncate = Enum.TextTruncate.AtEnd,
-            TextXAlignment = Enum.TextXAlignment.Left, Parent = profile,
-        })
-        Library:Bind(uName, "TextColor3", "SubText")
-    end
+    -- Profile card
+    local profile = New("Frame", {
+        Name = "Profile", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -10),
+        Size = UDim2.new(1, -16, 0, 52), BorderSizePixel = 0, Parent = Sidebar,
+    }, { Corner(14), Stroke(1, 0.5, WHITE) })
+    Library:Bind(profile, "BackgroundColor3", "Card")
+    Library:Bind(profile:FindFirstChildOfClass("UIStroke"), "Color", "Border")
+
+    local avatar = New("ImageLabel", {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0),
+        Size = UDim2.new(0, 36, 0, 36), BorderSizePixel = 0, Parent = profile,
+    }, { Corner(999) })
+    Library:Bind(avatar, "BackgroundColor3", "Input")
+    local avStroke = Stroke(1.5, 0, WHITE); avStroke.Parent = avatar
+    Library:Bind(avStroke, "Color", "Accent")
+
+    Frm({
+        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 2, 1, 2), Size = UDim2.new(0, 10, 0, 10),
+        BackgroundColor3 = Library:Token("Good"), ZIndex = 3, Parent = avatar,
+    }, { Corner(999), Stroke(2, 0, Library:Token("Card")) })
+    avatar.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", LocalPlayer.UserId)
+    local dName = Txt({
+        Position = UDim2.new(0, 52, 0, 9), Size = UDim2.new(1, -58, 0, 17), Font = Enum.Font.FredokaOne,
+        Text = LocalPlayer.DisplayName, TextSize = 12, TextTruncate = Enum.TextTruncate.AtEnd,
+        TextXAlignment = Enum.TextXAlignment.Left, Parent = profile,
+    })
+    Library:Bind(dName, "TextColor3", "Text")
+    local uName = Txt({
+        Position = UDim2.new(0, 52, 0, 26), Size = UDim2.new(1, -58, 0, 14), Font = Enum.Font.GothamBold,
+        Text = "@" .. LocalPlayer.Name, TextSize = 10, TextTruncate = Enum.TextTruncate.AtEnd,
+        TextXAlignment = Enum.TextXAlignment.Left, Parent = profile,
+    })
+    Library:Bind(uName, "TextColor3", "SubText")
 
     -- =================================================================
     -- MAIN PANEL (inset, rounded; never touches the shell corners)
     -- =================================================================
     local Panel = New("Frame", {
-        Name = "MainPanel", Position = UDim2.new(0, 160, 0, 0), Size = UDim2.new(1, -160, 1, 0),
-        BackgroundTransparency = 1, BorderSizePixel = 0, Parent = Content,
+        Name = "MainPanel", Position = UDim2.new(0, 190, 0, PANEL_INSET),
+        Size = UDim2.new(1, -(190 + PANEL_INSET), 1, -PANEL_INSET * 2),
+        BorderSizePixel = 0, Parent = Content,
+    }, {
+        Corner(PANEL_R), Stroke(1, 0.5, WHITE),
+        New("UIGradient", { Color = ColorSequence.new(WHITE, Color3.fromRGB(216, 218, 224)), Rotation = 90 }),
     })
+    Library:Bind(Panel, "BackgroundColor3", "Panel")
+    Library:Bind(Panel:FindFirstChildOfClass("UIStroke"), "Color", "Border")
 
     local DragBar = New("TextButton", {
-        Name = "DragBar", Size = UDim2.new(1, 0, 0, 48), BackgroundTransparency = 1,
+        Name = "DragBar", Size = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1,
         Text = "", AutoButtonColor = false, Parent = Panel,
     })
 
-    local HeadIcon = Frm({
-        Position = UDim2.new(0, 12, 0, 14), Size = UDim2.new(0, 20, 0, 20), BackgroundTransparency = 1, Parent = Panel,
+    local HeaderIcon = Frm({
+        Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(28, 28),
+        BorderSizePixel = 0, ZIndex = 10, Parent = Panel,
+    }, { Corner(9) })
+    Library:Bind(HeaderIcon, "BackgroundColor3", "Accent")
+    local HeaderIconText = Txt({
+        Size = UDim2.fromScale(1, 1), Font = Enum.Font.FredokaOne,
+        Text = string.upper(firstChar(Title)), TextSize = 14,
+        TextColor3 = Library:Token("OnAccent"), Parent = HeaderIcon,
     })
-    local headPaint
-    do
-        local cv = New("Color3Value", { Parent = HeadIcon })
-        Library:Bind(cv, "Value", "Accent")
-        cv.Changed:Connect(function(c) if headPaint then headPaint(c) end end)
-    end
-
     local Header = Txt({
-        Position = UDim2.new(0, 38, 0, 14), Size = UDim2.new(0, 160, 0, 20), Font = Enum.Font.FredokaOne,
-        Text = "", TextSize = 16, TextTruncate = Enum.TextTruncate.AtEnd,
-        TextXAlignment = Enum.TextXAlignment.Left, Parent = Panel,
+        Name = "Header", Position = UDim2.new(0, 50, 0, 8), Size = UDim2.new(0, 200, 0, 22),
+        Font = Enum.Font.FredokaOne, Text = "", TextSize = 16, TextTruncate = Enum.TextTruncate.AtEnd,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 10, Parent = Panel,
     })
     Library:Bind(Header, "TextColor3", "Text")
     local SubHeader = Txt({
-        Position = UDim2.new(0, 38, 0, 27), Size = UDim2.new(0, 160, 0, 13),
-        Text = "", TextSize = 9, TextTruncate = Enum.TextTruncate.AtEnd,
-        TextXAlignment = Enum.TextXAlignment.Left, Parent = Panel,
+        Name = "SubHeader", Position = UDim2.new(0, 50, 0, 32), Size = UDim2.new(0, 200, 0, 14),
+        Font = Enum.Font.GothamBold, Text = "", TextSize = 10, TextTruncate = Enum.TextTruncate.AtEnd,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 10, Parent = Panel,
     })
-    Library:Bind(SubHeader, "TextColor3", "Muted")
+    Library:Bind(SubHeader, "TextColor3", "SubText")
 
-    local SearchWrap = Frm({
-        Name = "HeadSearch", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -100, 0, 11),
-        Size = UDim2.new(0, 140, 0, 26), ZIndex = 3, Visible = false, Parent = Panel,
-    }, { Corner(8), Stroke(1, 0.2, WHITE) })
-    Library:Bind(SearchWrap, "BackgroundColor3", "Input")
-    Library:Bind(SearchWrap:FindFirstChildOfClass("UIStroke"), "Color", "Border")
-    do
-        local lens = Frm({
-            Position = UDim2.new(0, 9, 0, 8), Size = UDim2.new(0, 8, 0, 8),
-            BackgroundTransparency = 1, Parent = SearchWrap,
-        }, { Corner(999) })
-        local ls = Stroke(1.5, 0, WHITE); ls.Parent = lens
-        Library:Bind(ls, "Color", "Muted")
-        local handle = Frm({
-            Position = UDim2.new(0, 16, 0, 16), Size = UDim2.new(0, 5, 0, 2), Rotation = 45, Parent = SearchWrap,
-        })
-        Library:Bind(handle, "BackgroundColor3", "Muted")
-        local box = New("TextBox", {
-            Position = UDim2.new(0, 26, 0, 0), Size = UDim2.new(1, -30, 1, 0), BackgroundTransparency = 1,
-            BorderSizePixel = 0, Text = "", PlaceholderText = "Search", TextSize = 12,
-            Font = Enum.Font.GothamBold, ClearTextOnFocus = false,
-            TextXAlignment = Enum.TextXAlignment.Left, ClipsDescendants = true, Parent = SearchWrap,
-        })
-        Library:Bind(box, "TextColor3", "Text")
-        Library:Bind(box, "PlaceholderColor3", "Muted")
-        local none = Txt({
-            AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), Size = UDim2.new(0, 40, 1, 0),
-            Text = "无结果", TextSize = 10, Visible = false, Parent = SearchWrap,
-        })
-        Library:Bind(none, "TextColor3", "Bad")
-        Window.SearchBox, Window.SearchNone = box, none
-    end
+    local HeaderSearch = New("TextBox", {
+        Name = "HeaderSearch", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -260, 0, 12),
+        Size = UDim2.fromOffset(116, 28), BorderSizePixel = 0, Text = "", PlaceholderText = "搜索本页",
+        TextSize = 12, Font = Enum.Font.GothamBold, ClearTextOnFocus = false,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 10, Parent = Panel,
+    }, { Corner(9), Stroke(1, 0.35, WHITE) })
+    Library:Bind(HeaderSearch, "BackgroundColor3", "Input")
+    Library:Bind(HeaderSearch, "TextColor3", "Text")
+    Library:Bind(HeaderSearch, "PlaceholderColor3", "Muted")
+    Library:Bind(HeaderSearch:FindFirstChildOfClass("UIStroke"), "Color", "Border")
+    New("UIPadding", {
+        PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = HeaderSearch,
+    })
+    Library:Connect(HeaderSearch:GetPropertyChangedSignal("Text"), function()
+        local tab = Window.ActiveTab
+        if tab and Library._SearchPage then Library._SearchPage(tab, HeaderSearch.Text) end
+    end)
+    Window.HeaderSearch = HeaderSearch
+    Window.HeaderIcon = HeaderIcon
+
+    local Divider = Frm({
+        Position = UDim2.new(0, 14, 0, 56), Size = UDim2.new(1, -28, 0, 1),
+        BackgroundTransparency = 0.55, Parent = Panel,
+    })
+    Library:Bind(Divider, "BackgroundColor3", "Border")
+
+    local PillFrame = Frm({
+        Name = "StatPill", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -72),
+        Size = UDim2.new(1, -24, 0, 24), ZIndex = 3, Parent = Sidebar,
+    }, { Corner(999) })
+    Library:Bind(PillFrame, "BackgroundColor3", "Input")
+    local PillStats = Txt({
+        Size = UDim2.new(1, 0, 1, 0), Font = Enum.Font.FredokaOne, Text = "-- FPS · -- ms",
+        TextSize = 10, Parent = PillFrame,
+    })
+    Library:Bind(PillStats, "TextColor3", "Accent2")
 
     local ActionGroup = New("Frame", {
-        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 11),
-        Size = UDim2.new(0, 86, 0, 26), BackgroundTransparency = 1, ZIndex = 3, Parent = Panel,
+        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 13),
+        Size = UDim2.new(0, 92, 0, 30), BackgroundTransparency = 1, ZIndex = 10, Parent = Panel,
     }, {
         New("UIListLayout", {
             FillDirection = Enum.FillDirection.Horizontal,
@@ -1476,33 +1421,37 @@ function Library:CreateWindow(cfg)
 
     local function ActionButton(name, order)
         local btn = New("TextButton", {
-            Name = name, Size = UDim2.new(0, 26, 0, 26), BorderSizePixel = 0, Text = "",
+            Name = name, Size = UDim2.new(0, 28, 0, 28), BorderSizePixel = 0, Text = "", ZIndex = 10,
             AutoButtonColor = false, LayoutOrder = order, Parent = ActionGroup,
-        }, { Corner(8), Stroke(1, 0.4, WHITE) })
+        }, { Corner(9), Stroke(1, 0.5, WHITE) })
         Library:Bind(btn, "BackgroundColor3", "Card")
         Library:Bind(btn:FindFirstChildOfClass("UIStroke"), "Color", "Border")
         return btn
     end
 
-    -- hover + press feedback. parts = icon frames that change colour on hover
+    -- Hover/press feedback without UIScale, so text never gets resampled.
     local function WireButton(btn, parts, hoverBg, hoverFg)
-        local sc = New("UIScale", { Parent = btn })
-        local ti = TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+        local ti = TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
         btn.MouseEnter:Connect(function()
             TweenService:Create(btn, ti, { BackgroundColor3 = hoverBg() }):Play()
-            for _, p in ipairs(parts or {}) do TweenService:Create(p, ti, { BackgroundColor3 = hoverFg() }):Play() end
+            for _, p in ipairs(parts or {}) do
+                if hoverFg then TweenService:Create(p, ti, { BackgroundColor3 = hoverFg() }):Play() end
+            end
         end)
         btn.MouseLeave:Connect(function()
-            TweenService:Create(btn, TweenInfo.new(0.28), { BackgroundColor3 = Library:Token("Card") }):Play()
+            TweenService:Create(btn, TweenInfo.new(0.24), { BackgroundColor3 = Library:Token("Card") }):Play()
             for _, p in ipairs(parts or {}) do
-                TweenService:Create(p, TweenInfo.new(0.28), { BackgroundColor3 = Library:Token("SubText") }):Play()
+                TweenService:Create(p, TweenInfo.new(0.24), { BackgroundColor3 = Library:Token("SubText") }):Play()
             end
         end)
         btn.MouseButton1Down:Connect(function()
-            TweenService:Create(sc, TweenInfo.new(0.12, Enum.EasingStyle.Quad), { Scale = 0.9 }):Play()
+            TweenService:Create(btn, TweenInfo.new(0.1), { BackgroundColor3 = Library:Token("CardActive") }):Play()
         end)
         local function up()
-            TweenService:Create(sc, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+            TweenService:Create(btn, TweenInfo.new(0.24), { BackgroundColor3 = Library:Token("Card") }):Play()
+            for _, p in ipairs(parts or {}) do
+                TweenService:Create(p, TweenInfo.new(0.24), { BackgroundColor3 = Library:Token("SubText") }):Play()
+            end
         end
         btn.MouseButton1Up:Connect(up)
         btn.MouseLeave:Connect(up)
@@ -1566,10 +1515,23 @@ function Library:CreateWindow(cfg)
         function() return Library:Token("Card"):Lerp(Library:Token("Bad"), 0.35) end,
         function() return Library:Token("Bad") end)
 
+    local CollapseBtn = New("TextButton", {
+        Name = "CollapseBtn", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -110, 0, 12),
+        Size = UDim2.fromOffset(28, 28), BorderSizePixel = 0, Text = "⌄",
+        Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = Library:Token("SubText"),
+        AutoButtonColor = false, ZIndex = 10, Parent = Panel,
+    }, { Corner(8), Stroke(1, 0.5, WHITE) })
+    Library:Bind(CollapseBtn, "BackgroundColor3", "Card")
+    Library:Bind(CollapseBtn, "TextColor3", "SubText")
+    Library:Bind(CollapseBtn:FindFirstChildOfClass("UIStroke"), "Color", "Border")
+    WireButton(CollapseBtn, nil, function() return Library:Token("CardHover") end)
+    Library:Connect(CollapseBtn.Activated, function() Window:Minimize() end)
+    Window.CollapseBtn = CollapseBtn
+
     -- Page area: clipped, soft fades top/bottom (no hard rectangular edge), page-switch veil
     local PageHost = New("Frame", {
-        Name = "PageHost", Position = UDim2.new(0, 10, 0, 48), Size = UDim2.new(1, -16, 1, -54),
-        BackgroundTransparency = 1, ClipsDescendants = true, Parent = Panel,
+        Name = "PageHost", Position = UDim2.new(0, 12, 0, 60), Size = UDim2.new(1, -24, 1, -72),
+        BackgroundTransparency = 1, ClipsDescendants = false, Parent = Panel,
     })
     Window.PageHost = PageHost
     Window.HeaderLbl = Header
@@ -1578,16 +1540,18 @@ function Library:CreateWindow(cfg)
     local topMask = Frm({ Size = UDim2.new(1, 0, 0, 12), ZIndex = 5, Parent = PageHost }, {
         New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0, 1) }),
     })
-    Library:Bind(topMask, "BackgroundColor3", "Shell")
+    Library:Bind(topMask, "BackgroundColor3", "Panel")
+    topMask.Visible = false
     local botMask = Frm({
         AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0),
         Size = UDim2.new(1, 0, 0, 18), ZIndex = 5, Parent = PageHost,
     }, { New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(1, 0) }) })
-    Library:Bind(botMask, "BackgroundColor3", "Shell")
+    Library:Bind(botMask, "BackgroundColor3", "Panel")
+    botMask.Visible = false
     local pageVeil = Frm({
         Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 8, Parent = PageHost,
     })
-    Library:Bind(pageVeil, "BackgroundColor3", "Shell")
+    Library:Bind(pageVeil, "BackgroundColor3", "Panel")
 
     -- Resize grip
     local Grip = New("TextButton", {
@@ -1609,14 +1573,27 @@ function Library:CreateWindow(cfg)
     local function LayoutInner()
         local SW = Library.SideWidth(Window.Width)
         Sidebar.Size = UDim2.new(0, SW, 1, 0)
-        Panel.Position = UDim2.new(0, SW, 0, 0)
-        Panel.Size = UDim2.new(1, -SW, 1, 0)
-        local PW = Window.Width - SW
-        local searchW = floor(clamp(PW * 0.33, 90, 180))
-        SearchWrap.Size = UDim2.new(0, searchW, 0, 26)
-        local headW = math.max(50, PW - searchW - 100 - 46)
-        Header.Size = UDim2.new(0, headW, 0, 20)
-        SubHeader.Size = UDim2.new(0, headW, 0, 13)
+        Panel.Position = UDim2.new(0, SW, 0, PANEL_INSET)
+        Panel.Size = UDim2.new(1, -(SW + PANEL_INSET), 1, -PANEL_INSET * 2)
+        local PW = Window.Width - SW - PANEL_INSET
+        local showActions = PW >= 330
+        local showSearch = PW >= 280
+        local actionW = showActions and 92 or 0
+        local actionGap = showActions and 6 or 0
+        local collapseOffset = 12 + actionW + actionGap
+        local searchW = showSearch and clamp(floor(PW * 0.22 + 0.5), 76, 116) or 0
+        local searchOffset = collapseOffset + 28 + (showSearch and 6 or 0)
+        ActionGroup.Visible = showActions
+        ActionGroup.Position = UDim2.new(1, -12, 0, 13)
+        CollapseBtn.Position = UDim2.new(1, -collapseOffset, 0, 12)
+        HeaderSearch.Visible = showSearch
+        HeaderSearch.Size = UDim2.fromOffset(searchW, 28)
+        HeaderSearch.Position = UDim2.new(1, -searchOffset, 0, 12)
+        local titleW = math.max(40, PW - 60 - searchOffset - searchW)
+        Header.Size = UDim2.new(0, titleW, 0, 22)
+        SubHeader.Size = UDim2.new(0, titleW, 0, 14)
+        PillFrame.Size = UDim2.new(1, -24, 0, 24)
+        PillFrame.Visible = Window.Height >= 280
     end
 
     -- p in [0, 1]: 0 = island, 1 = window
@@ -1641,7 +1618,7 @@ function Library:CreateWindow(cfg)
         SetIslandAlpha(islandA)
 
         local bodyA = smooth(clamp((p - 0.50) / 0.50, 0, 1))
-        AnimHost.GroupTransparency = 1 - bodyA
+        AnimHost.Visible = bodyA > 0.01 and Content.Parent == AnimHost
 
         LayoutInner()
     end
@@ -1681,7 +1658,14 @@ function Library:CreateWindow(cfg)
         TabIndicator.Position = UDim2.new(0, 0, 0, v)
     end, Window)
 
-    islandBase = ISLAND_W
+    -- Island width follows the game name only while a toast is visible.
+    local function RecalcIsland()
+        islandBase = ISLAND_W
+        IslandGame.Size = UDim2.new(1, -124, 1, 0)
+        IslandStats.Size = UDim2.fromOffset(32, 18)
+        if not IslandToast.Visible then ToastSpring:To(islandBase) end
+    end
+    RecalcIsland()
     ToastSpring:Snap(islandBase)
 
     -- =================================================================
@@ -1757,7 +1741,8 @@ function Library:CreateWindow(cfg)
         self.CX, self.CY = ClampCenter(self.CX, self.CY, w, h)
         local hw = self._islandW * 0.5
         self.IX = clamp(self.IX, hw + 8, rs.X - hw - 8)
-        self.IY = clamp(self.IY, IslandMinY() - 4, rs.Y * 0.5)
+        local minIY = Library.TopSafe() + ISLAND_H * 0.5 + 4
+        self.IY = clamp(self.IY, minIY, math.max(minIY, rs.Y * 0.5))
         ApplyGeometry(MorphSpring.x)
     end
 
@@ -1775,24 +1760,18 @@ function Library:CreateWindow(cfg)
     --   tab = { Name, Description, Button (TextButton, 34px tall, in TabList),
     --           Page (frame in PageHost), BtnText, BtnDot }
     local pageTok = 0
-    local function HeadY(tab) return (tab and tab.Description ~= "" and tab.Description) and 8 or 14 end
-
-    function Window:_SyncSearch()
-        SearchWrap.Visible = (self.ActiveTab ~= nil and self.ActiveTab._searchable == true)
-    end
-
     function Window:_SelectTab(tab)
         if not tab then return end
         local prev = self.ActiveTab
-        -- 切页前清空顶部搜索（此时 ActiveTab 还是旧页，过滤会在旧页上撤销）
-        if prev ~= tab and self.SearchBox.Text ~= "" then self.SearchBox.Text = "" end
         for _, t in ipairs(self.Tabs) do
             local on = (t == tab)
             if t.BtnText then
                 t.BtnText.Font = on and Enum.Font.FredokaOne or Enum.Font.GothamBold
                 t.BtnText.TextColor3 = Library:Token(on and "Text" or "SubText")
             end
-            if t.PaintIcon then t.PaintIcon(Library:Token(on and "Accent" or "Muted")) end
+            if t.BtnDot then
+                t.BtnDot.BackgroundColor3 = Library:Token(on and "Accent" or "Muted")
+            end
         end
         self.ActiveTab = tab
         self:_PlaceIndicator(tab, true)
@@ -1805,14 +1784,8 @@ function Library:CreateWindow(cfg)
             end
             Header.Text = tab.Name or ""
             SubHeader.Text = tab.Description or ""
-            Header.Position = UDim2.new(0, 38, 0, HeadY(tab))
-            for _, ch in ipairs(HeadIcon:GetChildren()) do
-                if ch:IsA("GuiObject") then ch:Destroy() end
-            end
-            local _, paint = Library.MakeIcon(HeadIcon, tab.Icon, 20)
-            headPaint = paint
-            paint(Library:Token("Accent"))
-            self:_SyncSearch()
+            HeaderIconText.Text = string.upper(firstChar(tab.Icon or tab.Name or "A"))
+            if HeaderSearch.Text ~= "" then HeaderSearch.Text = "" end
         end
 
         local instant = (prev == nil) or prev == tab or self.Minimized or self.Loading or MorphSpring.x < 0.99
@@ -1827,9 +1800,9 @@ function Library:CreateWindow(cfg)
             if pageTok ~= my or self.Closing then return end
             swap()
             Header.TextTransparency = 1
-            Header.Position = UDim2.new(0, 38, 0, HeadY(tab) + 6)
+            Header.Position = UDim2.new(0, 50, 0, 14)
             TweenService:Create(Header, TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                { TextTransparency = 0, Position = UDim2.new(0, 38, 0, HeadY(tab)) }):Play()
+                { TextTransparency = 0, Position = UDim2.new(0, 50, 0, 8) }):Play()
             TweenService:Create(pageVeil, TweenInfo.new(0.4, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
                 { BackgroundTransparency = 1 }):Play()
         end)
@@ -1840,7 +1813,7 @@ function Library:CreateWindow(cfg)
     -- =================================================================
     local toasts = {}
     local function RelayoutToasts()
-        local y = TopPad() + 8
+        local y = Library.TopSafe() + 10
         for _, t in ipairs(toasts) do
             TweenService:Create(t.frame, TweenInfo.new(0.4, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
                 { Position = UDim2.new(1, -12, 0, y) }):Play()
@@ -1861,10 +1834,10 @@ function Library:CreateWindow(cfg)
         local col = Library:Token(tok)
 
         local TW = math.min(290, RootSize().X - 24)
-        local bh = body ~= "" and TextService:GetTextSize(body, 11, Enum.Font.Gotham, Vector2.new(TW - 72, 1000)).Y or 0
+        local bh = body ~= "" and TextService:GetTextSize(body, 11, Enum.Font.GothamBold, Vector2.new(TW - 72, 1000)).Y or 0
         local th = math.max(14 + 16 + (bh > 0 and (3 + bh) or 0) + 22, 60)
 
-        local y = TopPad() + 8
+        local y = Library.TopSafe() + 10
         for _, t in ipairs(toasts) do y = y + t.h + 8 end
 
         local card = New("Frame", {
@@ -1891,7 +1864,7 @@ function Library:CreateWindow(cfg)
         Library:Bind(tt, "TextColor3", "Text")
         if bh > 0 then
             local tc = Txt({
-                Position = UDim2.new(0, 56, 0, 32), Size = UDim2.new(1, -70, 0, bh), Font = Enum.Font.Gotham,
+                Position = UDim2.new(0, 56, 0, 32), Size = UDim2.new(1, -70, 0, bh), Font = Enum.Font.GothamBold,
                 Text = body, TextSize = 11, TextWrapped = true,
                 TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Parent = card,
             })
@@ -1999,9 +1972,8 @@ function Library:CreateWindow(cfg)
             -- I: content sinks and dissolves
             ToCanvas()
             Content.Position = CENTER
-            AnimHost.GroupTransparency = 0
-            TweenService:Create(AnimHost, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-                GroupTransparency = 1, Position = UDim2.new(0, 0, 0, 12),
+            TweenService:Create(Content, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+                Position = UDim2.new(0.5, 0, 0.5, 12),
             }):Play()
 
             -- II: shell collapses to a capsule around the window centre
@@ -2009,6 +1981,8 @@ function Library:CreateWindow(cfg)
             TweenService:Create(Shell, TweenInfo.new(0.42, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut),
                 { Size = UDim2.new(0, 200, 0, 40) }):Play()
             TweenService:Create(ShellCorner, TweenInfo.new(0.42, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut),
+                { CornerRadius = UDim.new(0, 999) }):Play()
+            TweenService:Create(AnimCorner, TweenInfo.new(0.42, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut),
                 { CornerRadius = UDim.new(0, 999) }):Play()
 
             -- III: optional status word
@@ -2087,7 +2061,7 @@ function Library:CreateWindow(cfg)
             local rs = RootSize()
             local hw = (Window._islandW or ISLAND_W) * 0.5
             Window.IX = clamp(islandStartC[1] + d.X, hw + 8, rs.X - hw - 8)
-            Window.IY = clamp(islandStartC[2] + d.Y, IslandMinY() - 4, rs.Y * 0.5)
+            Window.IY = clamp(islandStartC[2] + d.Y, Library.TopSafe() + ISLAND_H * 0.5 + 4, math.max(Library.TopSafe() + ISLAND_H * 0.5 + 4, rs.Y * 0.5))
             ApplyGeometry(0)
         end,
         function(travel)
@@ -2107,11 +2081,18 @@ function Library:CreateWindow(cfg)
         end,
         function(d)
             local rs = RootSize()
-            local w = clamp(gripStart[1] + d.X, 440, rs.X - 16)
-            local h = clamp(gripStart[2] + d.Y, 260, rs.Y - 16)
-            if w / h > ASPECT.MaxAspect then w = h * ASPECT.MaxAspect end
-            if w / h < ASPECT.MinAspect then h = w / ASPECT.MinAspect end
-            w, h = even(w), even(h)
+            local top = Library.TopSafe()
+            local maxW = math.max(1, rs.X - 16)
+            local maxH = math.max(1, rs.Y - top - 14)
+            local minW = math.min(240, maxW)
+            local minH = math.min(180, maxH)
+            local w = clamp(gripStart[1] + d.X, minW, maxW)
+            local h = clamp(gripStart[2] + d.Y, minH, maxH)
+            local ratio = w / math.max(h, 1)
+            if ratio > ASPECT.MaxAspect then w = h * ASPECT.MaxAspect end
+            if ratio < ASPECT.MinAspect then h = w / ASPECT.MinAspect end
+            w = clamp(even(w), 1, maxW)
+            h = clamp(even(h), 1, maxH)
             Window.PrefW, Window.PrefH = w, h
             Window.Width, Window.Height = w, h
             Window.CX, Window.CY = ClampCenter(Window.CX, Window.CY, w, h)
@@ -2120,12 +2101,12 @@ function Library:CreateWindow(cfg)
         function() Library:_dirty() end
     )
 
-    LockBtn.MouseButton1Click:Connect(function()
+    LockBtn.Activated:Connect(function()
         Window:SetLocked(not Window.Locked)
         Library:_dirty()
     end)
-    MinBtn.MouseButton1Click:Connect(function() Window:Minimize() end)
-    CloseBtn.MouseButton1Click:Connect(function() Window:Destroy() end)
+    MinBtn.Activated:Connect(function() Window:Minimize() end)
+    CloseBtn.Activated:Connect(function() Window:Destroy() end)
 
     local toggleKey = cfg.Keybind or Enum.KeyCode.RightShift
     Library:Connect(UserInputService.InputBegan, function(input, gpe)
@@ -2178,22 +2159,33 @@ function Library:CreateWindow(cfg)
     local frames, acc = 0, 0
     heartbeat = RunService.RenderStepped:Connect(function(dt)
         if not gui.Parent or Window.Closing then return end
-
+        local now = os.clock()
         if Window.Minimized and IslandIdle.Visible then
-            local t = os.clock()
-            spin.Rotation = (t * 120) % 360
-            for i, b in ipairs(bars) do
-                local n = clamp(math.noise(t * 3.2, i * 7.3) + 0.5, 0, 1)
-                barH[i] = barH[i] + (4 + n * 16 - barH[i]) * math.min(1, dt * 14)
-                b.Size = UDim2.new(0, 4, 0, floor(barH[i] + 0.5))
+            islandSpin.Rotation = (now * 120) % 360
+            for i, bar in ipairs(IslandBars) do
+                local n = math.clamp(math.noise(now * 3.2, i * 7.3) + 0.5, 0, 1)
+                local target = 4 + n * 16
+                local h = bar.Size.Y.Offset
+                bar.Size = UDim2.fromOffset(4, h + (target - h) * math.min(1, dt * 14))
             end
         end
 
         frames = frames + 1
         acc = acc + dt
-        if acc < 0.5 then return end
-        IslandFps.Text = tostring(floor(frames / acc + 0.5))
+        if acc < 0.6 then return end
+        local fps = floor(frames / acc + 0.5)
         frames, acc = 0, 0
+        local ping = 0
+        pcall(function()
+            ping = floor(StatsService.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
+        end)
+        IslandStats.Text = tostring(fps)
+        PillStats.Text = string.format("%d FPS · %d ms", fps, ping)
+        local c
+        if fps >= 50 then c = Library:Token("Good")
+        elseif fps >= 30 then c = Library:Token("Warn")
+        else c = Library:Token("Bad") end
+        IslandDot.BackgroundColor3 = c
     end)
 
     if not cfg.GameName and game.PlaceId > 0 then
@@ -2203,6 +2195,7 @@ function Library:CreateWindow(cfg)
             end)
             if ok and info and info.Name and gui.Parent then
                 IslandGame.Text = info.Name
+                RecalcIsland()
             end
         end)
     end
@@ -2258,7 +2251,7 @@ Library.ComponentMethods = Methods
 
 local FONT   = Enum.Font.GothamBold
 local FONT_B = Enum.Font.FredokaOne
-local FONT_R = Enum.Font.Gotham
+local FONT_R = Enum.Font.GothamBold
 local U = {}
 
 ------------------------------------------------------------------
@@ -2341,46 +2334,24 @@ function U.Hover(card, hit)
 	end)
 end
 
-function U.HeightOf(cfg, flat)
-	if cfg.Description and cfg.Description ~= "" then return flat and 48 or 54 end
-	return flat and 36 or 44
+function U.HeightOf(cfg)
+	return (cfg.Description and cfg.Description ~= "") and 56 or 46
 end
 
 -- title (+ optional description) on the left of a card
 function U.Head(card, cfg, reserve, h)
 	local hasDesc = cfg.Description and cfg.Description ~= ""
-	local flat = card:GetAttribute("Flat") == true
-	local title = U.Txt(card, cfg.Name or cfg.Text or "", flat and 12 or 13, "Text", FONT, {
+	local title = U.Txt(card, cfg.Name or cfg.Text or "", 14, "Text", FONT, {
 		Name = "Title",
-		Position = UDim2.fromOffset(12, hasDesc and (flat and 6 or 9) or 0),
-		Size = UDim2.new(1, -(12 + reserve), 0, hasDesc and 18 or h),
+		Position = UDim2.fromOffset(14, hasDesc and 9 or 0),
+		Size = UDim2.new(1, -(14 + reserve), 0, hasDesc and 18 or h),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	local desc
 	if hasDesc then
-		desc = U.Txt(card, cfg.Description, flat and 10 or 11, "Muted", FONT_R, {
-			Name = "Desc", Position = UDim2.fromOffset(12, flat and 25 or 29),
-			Size = UDim2.new(1, -(12 + reserve), 0, 16),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		})
-	end
-	return title, desc
-end
-
--- 窄卡片里的上下排版：标题（+说明）在上，控件占满下面一行。返回 总高, 控件Y
-function U.StackSize(cfg)
-	if cfg.Description and cfg.Description ~= "" then return 76, 42 end
-	return 60, 26
-end
-function U.StackHead(card, cfg)
-	local title = U.Txt(card, cfg.Name or cfg.Text or "", 12, "Text", FONT, {
-		Name = "Title", Position = UDim2.fromOffset(12, 5), Size = UDim2.new(1, -24, 0, 18),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	})
-	local desc
-	if cfg.Description and cfg.Description ~= "" then
-		desc = U.Txt(card, cfg.Description, 10, "Muted", FONT_R, {
-			Name = "Desc", Position = UDim2.fromOffset(12, 23), Size = UDim2.new(1, -24, 0, 14),
+		desc = U.Txt(card, cfg.Description, 12, "Muted", FONT_R, {
+			Name = "Desc", Position = UDim2.fromOffset(14, 29),
+			Size = UDim2.new(1, -(14 + reserve), 0, 16),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
 	end
@@ -2394,14 +2365,8 @@ function U.Card(self, h, name)
 		BorderSizePixel = 0, LayoutOrder = self._order, Parent = self._parent,
 	})
 	Library:Bind(f, "BackgroundColor3", "Card")
-	U.Round(f, 10)
-	if self._flat then
-		-- 在折叠卡片里：不再套一层底和边框
-		f:SetAttribute("Flat", true)
-		f.BackgroundTransparency = 1
-	else
-		U.Line(f, "Border", 0.3)
-	end
+	U.Round(f, 12)
+	U.Line(f, "Border", 0.5)
 	return f
 end
 
@@ -2575,7 +2540,7 @@ end
 
 function Methods:AddLabel(cfg)
 	cfg = type(cfg) == "string" and {Text = cfg} or cfg or {}
-	local card = U.Card(self, self._flat and 28 or 36, "Label")
+	local card = U.Card(self, 36, "Label")
 	local lbl = U.Txt(card, cfg.Text or cfg.Name or "", 13, cfg.Color or "SubText", FONT, {
 		Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -28, 1, 0),
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -2594,9 +2559,9 @@ function Methods:AddParagraph(cfg)
 		BorderSizePixel = 0, LayoutOrder = self._order, Parent = self._parent,
 	})
 	Library:Bind(card, "BackgroundColor3", "Card")
-	U.Round(card, 10)
-	if self._flat then card.BackgroundTransparency = 1 else U.Line(card, "Border", 0.3) end
-	U.Pad(card, 12, 10, 12, 10)
+	U.Round(card, 12)
+	U.Line(card, "Border", 0.5)
+	U.Pad(card, 14, 12, 14, 12)
 	New("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = card})
 	local ttl = cfg.Title or cfg.Name or ""
 	local title = U.Txt(card, ttl, 14, "Text", FONT_B, {
@@ -2643,22 +2608,22 @@ end
 ------------------------------------------------------------------
 function Methods:AddButton(cfg)
 	cfg = type(cfg) == "string" and {Name = cfg} or cfg or {}
-	local h = U.HeightOf(cfg, self._flat)
+	local h = U.HeightOf(cfg)
 	local card = U.Card(self, h, "Button")
 	local label = cfg.ButtonText or "执行"
-	local pw = even(clamp(ceil(TextService:GetTextSize(label, 13, FONT_B, Vector2.new(1000, 100)).X) + 24, 52, self._flat and 90 or 160))
-	local title, desc = U.Head(card, cfg, pw + 18, h)
+	local pw = even(clamp(ceil(TextService:GetTextSize(label, 13, FONT_B, Vector2.new(1000, 100)).X) + 28, 60, 160))
+	local title, desc = U.Head(card, cfg, pw + 24, h)
 	local holder = New("Frame", {
-		Size = UDim2.fromOffset(pw, 26), AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0.5, 0), BackgroundTransparency = 1, Parent = card,
+		Size = UDim2.fromOffset(pw, 30), AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0), BackgroundTransparency = 1, Parent = card,
 	})
 	local bgTok, fgTok = "Accent", "OnAccent"
 	if cfg.Style == "Soft" then bgTok, fgTok = "Input", "Accent"
 	elseif cfg.Style == "Danger" then bgTok, fgTok = "Bad", "OnAccent" end
 	local pill = New("TextLabel", {
-		Size = UDim2.fromOffset(pw, 26), AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(pw, 30), AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5), BorderSizePixel = 0, Text = label,
-		TextSize = 12, Font = FONT_B, TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder,
+		TextSize = 13, Font = FONT_B, Parent = holder,
 	})
 	U.Round(pill, 10)
 	Library:Bind(pill, "BackgroundColor3", bgTok)
@@ -2668,13 +2633,13 @@ function Methods:AddButton(cfg)
 		AutoButtonColor = false, ZIndex = 4, Parent = card,
 	})
 	local sp = U.Sp(0, 26, 0.5, function(x)
-		pill.Size = UDim2.fromOffset(pw - floor(x * 8 + 0.5), 26 - floor(x * 4 + 0.5))
+		pill.Size = UDim2.fromOffset(pw - floor(x * 8 + 0.5), 30 - floor(x * 4 + 0.5))
 	end, self._window)
 	local c = U.Base(card)
 	Library:Connect(hit.MouseButton1Down, function() if not c.Disabled then sp:To(0.8) end end)
 	Library:Connect(hit.MouseButton1Up, function() sp:To(0) end)
 	Library:Connect(hit.MouseLeave, function() sp:To(0) end)
-	Library:Connect(hit.MouseButton1Click, function()
+	Library:Connect(hit.Activated, function()
 		if c.Disabled then return end
 		sp:Snap(1) sp:To(0)
 		U.Flash(card, 12)
@@ -2693,34 +2658,39 @@ end
 ------------------------------------------------------------------
 function Methods:AddToggle(cfg)
 	cfg = type(cfg) == "string" and {Name = cfg} or cfg or {}
-	local h = U.HeightOf(cfg, self._flat)
+	local h = U.HeightOf(cfg)
 	local card = U.Card(self, h, "Toggle")
-	U.Head(card, cfg, 62, h)
+	U.Head(card, cfg, 76, h)
+
+	-- The transparent track is the touch target; only the rail is painted.
 	local track = New("Frame", {
 		Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0.5, 0), BorderSizePixel = 0, Parent = card,
+		Position = UDim2.new(1, -14, 0.5, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Parent = card,
 	})
-	U.Round(track, 99)
-	U.Line(track, "Border", 0.4)
+	local rail = New("Frame", {
+		Position = UDim2.fromOffset(0, 8), Size = UDim2.fromOffset(42, 6), BorderSizePixel = 0, Parent = track,
+	})
+	U.Round(rail, 99)
+	U.Line(rail, "Border", 0.6)
 	local knob = New("Frame", {
 		Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(3, 3),
-		BorderSizePixel = 0, Parent = track,
+		BackgroundColor3 = WHITE, BorderSizePixel = 0, Parent = track,
 	})
 	U.Round(knob, 99)
 	local hit = New("TextButton", {
 		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "",
-		AutoButtonColor = false, ZIndex = 4, Parent = card,
+		AutoButtonColor = false, ZIndex = 4, Parent = track,
 	})
 	local state = cfg.Default and true or false
 	local sx, sp
 	local function layout()
 		if not (sx and sp) then return end
-		local x, p = clamp(sx.x, 0, 1.1), sp.x
-		local kw = 16 + 4 * p
-		knob.Size = UDim2.fromOffset(kw, 16)
+		local x = clamp(sx.x, 0, 1)
+		local press = clamp(sp.x, 0, 1)
+		local kw = 16 + floor(2 * press + 0.5)
+		knob.Size = UDim2.fromOffset(kw, kw)
 		knob.Position = UDim2.fromOffset(3 + (36 - kw) * x, 3)
-		knob.BackgroundColor3 = U.Tok("SubText"):Lerp(U.Tok("Shell"), clamp(x, 0, 1))
-		track.BackgroundColor3 = U.Tok("Off"):Lerp(U.Tok("Accent"), clamp(x, 0, 1))
+		rail.BackgroundColor3 = U.Tok("Off"):Lerp(U.Tok("Accent"), x)
 	end
 	sx = U.Sp(state and 1 or 0, 22, 0.78, layout, self._window)
 	sp = U.Sp(0, 30, 1, layout, self._window)
@@ -2741,7 +2711,7 @@ function Methods:AddToggle(cfg)
 	Library:Connect(hit.MouseButton1Down, function() if not c.Disabled then sp:To(1) end end)
 	Library:Connect(hit.MouseButton1Up, function() sp:To(0) end)
 	Library:Connect(hit.MouseLeave, function() sp:To(0) end)
-	Library:Connect(hit.MouseButton1Click, function()
+	Library:Connect(hit.Activated, function()
 		if c.Disabled then return end
 		c:Set(not state)
 	end)
@@ -2761,24 +2731,22 @@ function Methods:AddSlider(cfg)
 	local suffix = cfg.Suffix or ""
 	local value = U.Snap(cfg.Default or min, min, max, inc, dec)
 	local function fmt(v) return string.format("%." .. dec .. "f", v) .. suffix end
-	local off = self._flat and 0 or 3
-	local card = U.Card(self, self._flat and 50 or 56, "Slider")
-	local boxW = clamp(7 * #fmt(max) + 22, 42, 80)
-	U.Txt(card, cfg.Name or "", self._flat and 12 or 13, "Text", FONT, {
-		Position = UDim2.fromOffset(12, 6 + off), Size = UDim2.new(1, -(boxW + 30), 0, 20),
+	local card = U.Card(self, 60, "Slider")
+	local boxW = clamp(8 * #fmt(max) + 24, 56, 104)
+	U.Txt(card, cfg.Name or "", 14, "Text", FONT, {
+		Position = UDim2.fromOffset(14, 9), Size = UDim2.new(1, -(boxW + 34), 0, 20),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	local box = New("TextBox", {
-		Size = UDim2.fromOffset(boxW, 22), AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 5 + off), BorderSizePixel = 0, Text = fmt(value),
-		TextSize = 11, Font = FONT_B, ClearTextOnFocus = false, Parent = card,
+		Name = "ValueBox", Size = UDim2.fromOffset(boxW, 22), AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 8), BorderSizePixel = 0, Text = fmt(value),
+		TextSize = 12, Font = FONT_B, TextXAlignment = Enum.TextXAlignment.Center, ClearTextOnFocus = false, Parent = card,
 	})
 	U.Round(box, 8)
 	Library:Bind(box, "BackgroundColor3", "Input")
 	Library:Bind(box, "TextColor3", "Accent")
-	U.Line(box, "Border", 0.3)
 	local track = New("Frame", {
-		Position = UDim2.new(0, 14, 0, 38 + off), Size = UDim2.new(1, -28, 0, 4),
+		Position = UDim2.new(0, 14, 0, 41), Size = UDim2.new(1, -28, 0, 6),
 		BorderSizePixel = 0, Parent = card,
 	})
 	U.Round(track, 99)
@@ -2787,12 +2755,12 @@ function Methods:AddSlider(cfg)
 	U.Round(fill, 99)
 	Library:Bind(fill, "BackgroundColor3", "Accent")
 	local knob = New("Frame", {
-		Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0, 0.5), BorderSizePixel = 0,
+		Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0, 0.5), BackgroundColor3 = WHITE, BorderSizePixel = 0,
 		ZIndex = 3, Parent = track,
 	})
 	U.Round(knob, 99)
-	Library:Bind(knob, "BackgroundColor3", "Accent")
+	U.Line(knob, "Accent", 0, 2)
 	local rs, ks
 	rs = U.Sp((value - min) / math.max(max - min, 1e-9), 26, 1, function(r)
 		r = clamp(r, 0, 1)
@@ -2800,7 +2768,7 @@ function Methods:AddSlider(cfg)
 		knob.Position = UDim2.new(r, 0, 0.5, 0)
 	end, self._window)
 	ks = U.Sp(0, 28, 0.8, function(k)
-		local s = 12 + floor(5 * k + 0.5)
+		local s = 16 + floor(6 * k + 0.5)
 		knob.Size = UDim2.fromOffset(s, s)
 	end, self._window)
 	rs:Snap((value - min) / math.max(max - min, 1e-9))
@@ -2817,7 +2785,7 @@ function Methods:AddSlider(cfg)
 	function c:Get() return value end
 	U.Reg(cfg.Flag, value, function(v) c:Set(v, false, true) end)
 	local hit = New("TextButton", {
-		Position = UDim2.new(0, 4, 0, 26 + off), Size = UDim2.new(1, -8, 0, 24),
+		Position = UDim2.new(0, 6, 0, 30), Size = UDim2.new(1, -12, 0, 28),
 		BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 4, Parent = card,
 	})
 	U.Drag(hit, function()
@@ -2850,17 +2818,16 @@ function Methods:AddStepper(cfg)
 	local min, max, step = cfg.Min or 0, cfg.Max or 100, cfg.Step or cfg.Increment or 1
 	local dec = U.Dec(step)
 	local value = U.Snap(cfg.Default or min, min, max, step, dec)
-	local h = U.HeightOf(cfg, self._flat)
+	local h = U.HeightOf(cfg)
 	local card = U.Card(self, h, "Stepper")
-	local bs, gw = self._flat and 24 or 28, self._flat and 92 or 112
-	U.Head(card, cfg, gw + 16, h)
+	U.Head(card, cfg, 150, h)
 	local group = New("Frame", {
-		Size = UDim2.fromOffset(gw, bs), AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0.5, 0), BackgroundTransparency = 1, Parent = card,
+		Size = UDim2.fromOffset(112, 30), AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0), BackgroundTransparency = 1, Parent = card,
 	})
 	local function mk(txt, x)
 		local b = New("TextButton", {
-			Size = UDim2.fromOffset(bs, bs), Position = UDim2.fromOffset(x, 0), BorderSizePixel = 0,
+			Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(x, 0), BorderSizePixel = 0,
 			Text = txt, TextSize = 18, Font = FONT_B, AutoButtonColor = false, Parent = group,
 		})
 		U.Round(b, 9)
@@ -2868,9 +2835,9 @@ function Methods:AddStepper(cfg)
 		Library:Bind(b, "TextColor3", "Text")
 		return b
 	end
-	local minus, plus = mk("-", 0), mk("+", gw - bs)
-	local lbl = U.Txt(group, "", 12, "Accent", FONT_B, {
-		Position = UDim2.fromOffset(bs, 0), Size = UDim2.fromOffset(gw - bs * 2, bs),
+	local minus, plus = mk("-", 0), mk("+", 82)
+	local lbl = U.Txt(group, "", 14, "Accent", FONT_B, {
+		Position = UDim2.fromOffset(30, 0), Size = UDim2.fromOffset(52, 30),
 		TextXAlignment = Enum.TextXAlignment.Center,
 	})
 	local c = U.Base(card)
@@ -2885,27 +2852,36 @@ function Methods:AddStepper(cfg)
 	function c:Get() return value end
 	local function hold(btn, dir)
 		local token = 0
-		Library:Connect(btn.MouseButton1Down, function()
+		local inputConn
+		local function stop()
+			token = token + 1
+			if inputConn then inputConn:Disconnect() inputConn = nil end
+			U.Tween(btn, 0.2, {BackgroundColor3 = U.Tok("Input")})
+		end
+		-- InputBegan covers both mouse and touch.  MouseButton1Down alone
+		-- does not activate stepper buttons on Delta phone builds.
+		Library:Connect(btn.InputBegan, function(input)
+			local kind = input.UserInputType
+			if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then return end
 			if c.Disabled then return end
+			if inputConn then inputConn:Disconnect() end
 			token = token + 1
 			local my = token
+			inputConn = input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then stop() end
+			end)
 			U.Tween(btn, 0.12, {BackgroundColor3 = U.Tok("CardActive")})
 			c:Set(value + dir * step)
 			task.spawn(function()
 				task.wait(0.42)
 				local n = 0
-				while token == my do
+				while token == my and btn.Parent do
 					n = n + 1
 					c:Set(value + dir * step * (n > 14 and 5 or (n > 7 and 2 or 1)))
 					task.wait(0.07)
 				end
 			end)
 		end)
-		local function stop()
-			token = token + 1
-			U.Tween(btn, 0.2, {BackgroundColor3 = U.Tok("Input")})
-		end
-		Library:Connect(btn.MouseButton1Up, stop)
 		Library:Connect(btn.MouseLeave, stop)
 	end
 	hold(minus, -1)
@@ -2924,12 +2900,10 @@ function Methods:AddDropdown(cfg)
 	local options = {}
 	for _, o in ipairs(cfg.Options or {}) do options[#options + 1] = tostring(o) end
 	local ROW, GAP, MAXV = 32, 2, 6
-	local flat = self._flat == true
-	local headH, boxY = U.HeightOf(cfg), 0
-	if flat then headH, boxY = U.StackSize(cfg) end
+	local headH = U.HeightOf(cfg)
 	local card = U.Card(self, headH, "Dropdown")
-	card.ClipsDescendants = true
-	if flat then U.StackHead(card, cfg) else U.Head(card, cfg, 170, headH) end
+	card.ClipsDescendants = false
+	U.Head(card, cfg, 170, headH)
 	local searchable = cfg.Searchable == true or (cfg.Searchable == nil and #options > 8)
 	local SEARCH_H = searchable and 34 or 0
 
@@ -2938,27 +2912,10 @@ function Methods:AddDropdown(cfg)
 		Size = UDim2.new(0.5, -40, 0, headH), TextXAlignment = Enum.TextXAlignment.Right,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
-	local chev = U.Txt(card, "›", 20, "SubText", FONT_B, {
+	local chev = U.Txt(card, "›", 22, "SubText", FONT_B, {
 		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -20, 0, floor(headH / 2)),
 		Size = UDim2.fromOffset(20, 20), TextXAlignment = Enum.TextXAlignment.Center,
 	})
-	if flat then
-		-- 标题在上，整行选择框在下
-		local field = New("Frame", {
-			Position = UDim2.fromOffset(10, boxY), Size = UDim2.new(1, -20, 0, 30), BorderSizePixel = 0, Parent = card,
-		})
-		U.Round(field, 8)
-		U.Line(field, "Border", 0.3)
-		Library:Bind(field, "BackgroundColor3", "Input")
-		valueLbl.Parent = field
-		valueLbl.AnchorPoint = Vector2.new(0, 0)
-		valueLbl.Position = UDim2.fromOffset(10, 0)
-		valueLbl.Size = UDim2.new(1, -34, 1, 0)
-		valueLbl.TextXAlignment = Enum.TextXAlignment.Left
-		valueLbl.TextSize = 12
-		chev.Position = UDim2.new(1, -23, 0, boxY + 15)
-		chev.ZIndex = 2
-	end
 	local hit = New("TextButton", {
 		Size = UDim2.new(1, 0, 0, headH), BackgroundTransparency = 1, Text = "",
 		AutoButtonColor = false, ZIndex = 4, Parent = card,
@@ -3006,6 +2963,7 @@ function Methods:AddDropdown(cfg)
 		card.Size = UDim2.new(1, 0, 0, headH + floor((target - headH) * p + 0.5))
 		chev.Rotation = 90 * p
 		body.Visible = p > 0.02
+		card.ClipsDescendants = p > 0.001 and p < 0.999
 	end
 	local function paintRow(r, animate)
 		local on = selected[r.name] and true or false
@@ -3057,7 +3015,7 @@ function Methods:AddDropdown(cfg)
 			})
 			local r = {btn = b, lbl = l, chk = k, name = name}
 			rows[#rows + 1] = r
-			Library:Connect(b.MouseButton1Click, function()
+			Library:Connect(b.Activated, function()
 				if c.Disabled then return end
 				if multi then
 					selected[name] = (not selected[name]) or nil
@@ -3111,7 +3069,7 @@ function Methods:AddDropdown(cfg)
 			relayout()
 		end)
 	end
-	Library:Connect(hit.MouseButton1Click, function()
+	Library:Connect(hit.Activated, function()
 		if c.Disabled then return end
 		c:Toggle()
 	end)
@@ -3137,9 +3095,9 @@ function Methods:AddChips(cfg)
 		BorderSizePixel = 0, LayoutOrder = self._order, Parent = self._parent,
 	})
 	Library:Bind(card, "BackgroundColor3", "Card")
-	U.Round(card, 10)
-	if self._flat then card.BackgroundTransparency = 1 else U.Line(card, "Border", 0.3) end
-	U.Pad(card, 12, 10, 12, 10)
+	U.Round(card, 12)
+	U.Line(card, "Border", 0.5)
+	U.Pad(card, 14, 12, 14, 14)
 	New("UIListLayout", {Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = card})
 	U.Txt(card, cfg.Name or "", 14, "Text", FONT, {Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 1})
 	local wrap = New("Frame", {
@@ -3183,7 +3141,7 @@ function Methods:AddChips(cfg)
 		local ch = {btn = b, name = name}
 		chips[#chips + 1] = ch
 		paint(ch, false)
-		Library:Connect(b.MouseButton1Click, function()
+		Library:Connect(b.Activated, function()
 			if c.Disabled then return end
 			if multi then selected[name] = (not selected[name]) or nil
 			else selected = {[name] = true} end
@@ -3208,11 +3166,9 @@ end
 function Methods:AddTextbox(cfg)
 	cfg = type(cfg) == "string" and {Name = cfg} or cfg or {}
 	local h = U.HeightOf(cfg)
-	local flat, boxY = self._flat == true, 0
-	if flat then h, boxY = U.StackSize(cfg) end
 	local card = U.Card(self, h, "Textbox")
 	local bw = cfg.Width or 150
-	if flat then U.StackHead(card, cfg) else U.Head(card, cfg, bw + 24, h) end
+	U.Head(card, cfg, bw + 24, h)
 	local box = New("TextBox", {
 		Size = UDim2.fromOffset(bw, 30), AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -12, 0.5, 0), BorderSizePixel = 0, Text = tostring(cfg.Default or ""),
@@ -3220,12 +3176,6 @@ function Methods:AddTextbox(cfg)
 		ClearTextOnFocus = cfg.ClearOnFocus == true, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, Parent = card,
 	})
-	if flat then
-		box.AnchorPoint = Vector2.new(0, 0)
-		box.Position = UDim2.fromOffset(10, boxY)
-		box.Size = UDim2.new(1, -20, 0, 30)
-		box.TextSize = 12
-	end
 	if cfg.MaxLength then
 		local lim = cfg.MaxLength
 		Library:Connect(box:GetPropertyChangedSignal("Text"), function()
@@ -3273,9 +3223,8 @@ end
 function Methods:AddKeybind(cfg)
 	cfg = type(cfg) == "string" and {Name = cfg} or cfg or {}
 	local h = U.HeightOf(cfg)
-	if self._flat then h = U.HeightOf(cfg, true) end
 	local card = U.Card(self, h, "Keybind")
-	U.Head(card, cfg, self._flat and 96 or 120, h)
+	U.Head(card, cfg, 120, h)
 	local key = U.AsKey(cfg.Default)
 	local mode = cfg.Mode or "Press"
 	local listening, token, on = false, 0, false
@@ -3290,7 +3239,7 @@ function Methods:AddKeybind(cfg)
 	local function update(animate)
 		local txt = listening and "按下按键…" or U.KeyText(key)
 		pill.Text = txt
-		local w = even(clamp(ceil(TextService:GetTextSize(txt, 12, FONT_B, Vector2.new(1e3, 100)).X) + 22, 44, self._flat and 86 or 140))
+		local w = even(clamp(ceil(TextService:GetTextSize(txt, 12, FONT_B, Vector2.new(1e3, 100)).X) + 26, 52, 140))
 		local bg = listening and U.Tok("Accent") or U.Tok("Input")
 		local fg = listening and U.Tok("OnAccent") or (key and U.Tok("Accent") or U.Tok("Muted"))
 		if animate then
@@ -3319,7 +3268,7 @@ function Methods:AddKeybind(cfg)
 		if not silent then U.Fire(cfg.Changed, key) end
 	end
 	function c:Trigger() trigger(true) if mode == "Hold" then trigger(false) end end
-	Library:Connect(pill.MouseButton1Click, function()
+	Library:Connect(pill.Activated, function()
 		if c.Disabled then return end
 		listening = not listening
 		token = token + 1
@@ -3361,8 +3310,8 @@ function Methods:AddColorPicker(cfg)
 	local headH = U.HeightOf(cfg)
 	local EXTRA = 206
 	local card = U.Card(self, headH, "ColorPicker")
-	card.ClipsDescendants = true
-	U.Head(card, cfg, self._flat and 58 or 150, headH)
+	card.ClipsDescendants = false
+	U.Head(card, cfg, 150, headH)
 	local hue, sat, val = def:ToHSV()
 	local color = def
 	local open, hs = false, nil
@@ -3376,7 +3325,6 @@ function Methods:AddColorPicker(cfg)
 	local hexLbl = U.Txt(card, "", 12, "Muted", FONT, {
 		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -58, 0, 0),
 		Size = UDim2.fromOffset(70, headH), TextXAlignment = Enum.TextXAlignment.Right,
-		Visible = not self._flat,
 	})
 	local hit = New("TextButton", {
 		Size = UDim2.new(1, 0, 0, headH), BackgroundTransparency = 1, Text = "",
@@ -3468,12 +3416,6 @@ function Methods:AddColorPicker(cfg)
 	local clip = setclipboard or toclipboard or (syn and syn.write_clipboard)
 	local copyBtn = clip and mkBtn("复制", 56, 1, 0) or nil
 	if not copyBtn then resetBtn.Position = UDim2.new(1, 0, 0, 0) end
-	if self._flat then
-		hexBox.Size = UDim2.new(1, copyBtn and -96 or -50, 0, 30)
-		resetBtn.Size = UDim2.fromOffset(44, 30)
-		resetBtn.Position = UDim2.new(1, copyBtn and -48 or 0, 0, 0)
-		if copyBtn then copyBtn.Size = UDim2.fromOffset(44, 30) end
-	end
 
 	local c = U.Base(card)
 	local function paint()
@@ -3496,6 +3438,8 @@ function Methods:AddColorPicker(cfg)
 		local p = clamp(hs.x, 0, 1)
 		card.Size = UDim2.new(1, 0, 0, headH + floor(EXTRA * p + 0.5))
 		body.Visible = p > 0.02
+	
+card.ClipsDescendants = p > 0.001 and p < 0.999
 	end
 	hs = U.Sp(0, 18, 1, relayout, self._window)
 
@@ -3544,15 +3488,15 @@ function Methods:AddColorPicker(cfg)
 			hexBox.Text = U.Hex(color)
 		end
 	end)
-	Library:Connect(resetBtn.MouseButton1Click, function() c:Set(def) end)
+	Library:Connect(resetBtn.Activated, function() c:Set(def) end)
 	if copyBtn then
-		Library:Connect(copyBtn.MouseButton1Click, function()
+		Library:Connect(copyBtn.Activated, function()
 			pcall(clip, "#" .. U.Hex(color))
 			copyBtn.Text = "已复制"
 			task.delay(1.2, function() if copyBtn.Parent then copyBtn.Text = "复制" end end)
 		end)
 	end
-	Library:Connect(hit.MouseButton1Click, function()
+	Library:Connect(hit.Activated, function()
 		if c.Disabled then return end
 		c:Toggle()
 	end)
@@ -3605,7 +3549,7 @@ end
 function Methods:AddStatus(cfg)
 	cfg = type(cfg) == "string" and {Name = cfg} or cfg or {}
 	local card = U.Card(self, 44, "Status")
-	U.Head(card, cfg, self._flat and 96 or 150, 44)
+	U.Head(card, cfg, 150, 44)
 	local pill = New("Frame", {
 		Size = UDim2.fromOffset(80, 24), AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -12, 0.5, 0), BackgroundTransparency = 0.82, BorderSizePixel = 0, Parent = card,
@@ -3641,6 +3585,77 @@ function Methods:AddStatus(cfg)
 end
 
 ------------------------------------------------------------------
+-- Group (collapsible container; returns an object with all Add* methods)
+------------------------------------------------------------------
+function Methods:AddGroup(cfg)
+	cfg = type(cfg) == "string" and {Name = cfg} or cfg or {}
+	self._order = (self._order or 0) + 1
+	local HEAD = 40
+	local open = cfg.Open ~= false
+	local wrap = New("Frame", {
+		Name = "Group", Size = UDim2.new(1, 0, 0, HEAD), BackgroundTransparency = 0.08,
+		LayoutOrder = self._order, Parent = self._parent,
+	})
+	Library:Bind(wrap, "BackgroundColor3", "Card")
+	U.Round(wrap, 12)
+	U.Line(wrap, "Border", 0.5)
+	local head = New("TextButton", {
+		Name = "Head", Size = UDim2.new(1, 0, 0, HEAD), Text = "", AutoButtonColor = false,
+		BorderSizePixel = 0, Parent = wrap,
+	})
+	Library:Bind(head, "BackgroundColor3", "Card")
+	U.Round(head, 12)
+	U.Line(head, "Border", 0.5)
+	U.Txt(head, cfg.Name or "Group", 13, "Text", FONT_B, {
+		Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -50, 1, 0),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	local chev = U.Txt(head, "›", 22, "SubText", FONT_B, {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -20, 0.5, 0),
+		Size = UDim2.fromOffset(20, 20), TextXAlignment = Enum.TextXAlignment.Center,
+	})
+	local rail = New("Frame", {
+		Size = UDim2.fromOffset(2, 0), Position = UDim2.fromOffset(5, HEAD + 8),
+		BorderSizePixel = 0, BackgroundTransparency = 0.5, Parent = wrap,
+	})
+	U.Round(rail, 99)
+	Library:Bind(rail, "BackgroundColor3", "Accent")
+	local body = New("Frame", {
+		Name = "Body", Position = UDim2.fromOffset(0, HEAD + 8), Size = UDim2.new(1, 0, 0, 0),
+		BackgroundTransparency = 1, Parent = wrap,
+	})
+	local bodyLayout = New("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = body})
+	U.Pad(body, 16, 0, 0, 0)
+
+	local g = setmetatable({_parent = body, _page = self._page, _window = self._window, _order = 0, Frame = wrap},
+		{__index = Methods})
+	local hs
+	local function relayout()
+		if not hs then return end
+		local p = clamp(hs.x, 0, 1)
+		local bh = bodyLayout.AbsoluteContentSize.Y
+		body.Size = UDim2.new(1, 0, 0, bh)
+		wrap.Size = UDim2.new(1, 0, 0, HEAD + floor((bh + 8) * p + 0.5))
+		rail.Size = UDim2.fromOffset(2, math.max(floor(bh * p + 0.5), 0))
+		body.Visible = p > 0.01
+		rail.Visible = p > 0.01
+		wrap.ClipsDescendants = p > 0.001 and p < 0.999
+		chev.Rotation = 90 * p
+	end
+	hs = U.Sp(open and 1 or 0, 18, 1, relayout, self._window)
+	Library:Connect(bodyLayout:GetPropertyChangedSignal("AbsoluteContentSize"), relayout)
+	function g:SetOpen(b) open = b and true or false hs:To(open and 1 or 0) end
+	function g:Toggle() self:SetOpen(not open) end
+	function g:SetVisible(v) wrap.Visible = v and true or false end
+	function g:Destroy() wrap:Destroy() end
+	Library:Connect(head.Activated, function() g:Toggle() end)
+	U.Hover(head, head)
+	Library._collapseRegistry[wrap] = g
+	relayout()
+	return g
+end
+
+------------------------------------------------------------------
 -- Tab methods
 ------------------------------------------------------------------
 function Methods:Select()
@@ -3670,69 +3685,171 @@ function Methods:SetBadge(n)
 end
 
 function Methods:Clear()
-	for _, ch in ipairs(self._parent:GetChildren()) do
-		if ch:IsA("GuiObject") then ch:Destroy() end
-	end
-	self._order = 0
+    local function clear(container)
+        if not container then return end
+        for _, ch in ipairs(container:GetChildren()) do
+            if ch:IsA("GuiObject") and ch.Name ~= "AuroraSearch" then ch:Destroy() end
+        end
+    end
+    if self._columns then
+        clear(self._columns:FindFirstChild("LeftColumn"))
+        clear(self._columns:FindFirstChild("RightColumn"))
+    else
+        clear(self._parent)
+    end
+    local state = self._router and Library._columnStates[self._router]
+    if state then state.pendingLeft, state.pendingRight = 0, 0 end
+    self._order = 0
 end
 
 ------------------------------------------------------------------
 -- Window:AddTab
 ------------------------------------------------------------------
+Library._columnStates = setmetatable({}, { __mode = "k" })
+Library._collapseRegistry = Library._collapseRegistry or setmetatable({}, { __mode = "k" })
+Library._currentComponent = nil
+
+local function columnEstimate(props)
+    local cfg = Library._currentComponent
+    local h = 0
+    if typeof(props.Size) == "UDim2" then h = props.Size.Y.Offset end
+    if h <= 0 and type(cfg) == "table" then h = tonumber(cfg.Height) or 0 end
+    if h <= 0 then h = 56 end
+    if props.Name == "Group" or props.Name == "Collapse" then
+        if type(cfg) == "table" and cfg.Open == false then h = 42 else h = math.max(h, 110) end
+    end
+    return h + 8
+end
+
+Library._routeColumn = function(router, props)
+    local state = Library._columnStates[router]
+    if not state then return router end
+    if state.full then return state.left end
+    local cfg = Library._currentComponent
+    local side = type(cfg) == "table" and cfg.Side
+    if side ~= "Left" and side ~= "Right" then
+        local lh = state.leftLayout.AbsoluteContentSize.Y + (state.pendingLeft or 0)
+        local rh = state.rightLayout.AbsoluteContentSize.Y + (state.pendingRight or 0)
+        side = lh <= rh and "Left" or "Right"
+    end
+    local estimate = columnEstimate(props)
+    if side == "Right" then
+        state.pendingRight = (state.pendingRight or 0) + estimate
+    else
+        state.pendingLeft = (state.pendingLeft or 0) + estimate
+    end
+    return side == "Right" and state.right or state.left
+end
+
 local function AddTab(Window, cfg)
-	if type(cfg) == "string" then cfg = {Name = cfg} end
-	cfg = cfg or {}
-	local waited = 0
-	while not (Window.TabList and Window.PageHost) and waited < 10 do
-		waited = waited + task.wait()
-	end
-	local idx = #Window.Tabs + 1
-	local name = tostring(cfg.Name or ("Tab " .. idx))
+    if type(cfg) == "string" then cfg = {Name = cfg} end
+    cfg = cfg or {}
+    local waited = 0
+    while not (Window.TabList and Window.PageHost) and waited < 10 do
+        waited = waited + task.wait()
+    end
+    local idx = #Window.Tabs + 1
+    local name = tostring(cfg.Name or ("Tab " .. idx))
 
-	local btn = New("TextButton", {
-		Name = "Tab_" .. name, Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1,
-		Text = "", AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = idx, Parent = Window.TabList,
-	})
-	local BY_NAME = { ["主页"] = "house", ["玩家"] = "users", ["设置"] = "settings", ["聊天"] = "message-circle", ["搜索"] = "search" }
-	local iconName = cfg.Icon or BY_NAME[name] or "layout-grid"
-	local icon, paintIcon = Library.MakeIcon(btn, iconName, 16)
-	icon.AnchorPoint = Vector2.new(0, 0.5)
-	icon.Position = UDim2.new(0, 9, 0.5, 0)
-	paintIcon(U.Tok("Muted"))
-	local txt = U.Txt(btn, name, 12, "SubText", FONT, {
-		Name = "BtnText", Position = UDim2.fromOffset(32, 0), Size = UDim2.new(1, -54, 1, 0),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	})
+    local btn = New("TextButton", {
+        Name = "Tab_" .. name, Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1,
+        Text = "", AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = idx, Parent = Window.TabList,
+    })
+    local dot = New("Frame", {
+        Name = "BtnDot", Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 12, 0.5, 0), BorderSizePixel = 0, Parent = btn,
+    })
+    U.Round(dot, 99)
+    Library:Bind(dot, "BackgroundColor3", "Muted")
+    local txt = U.Txt(btn, name, 12, "SubText", FONT, {
+        Name = "BtnText", Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -36, 1, 0),
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    })
 
-	local page = New("ScrollingFrame", {
-		Name = "Page_" .. name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-		BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageTransparency = 0.35,
-		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y, ElasticBehavior = Enum.ElasticBehavior.Always,
-		Visible = false, Parent = Window.PageHost,
-	})
-	Library:Bind(page, "ScrollBarImageColor3", "Accent")
-	New("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = page})
-	U.Pad(page, 2, 4, 7, 14)
+    local page = New("ScrollingFrame", {
+        Name = "Page_" .. name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageTransparency = 0.35,
+        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollingDirection = Enum.ScrollingDirection.Y, ElasticBehavior = Enum.ElasticBehavior.Always,
+        Visible = false, ClipsDescendants = false, Parent = Window.PageHost,
+    })
+    Library:Bind(page, "ScrollBarImageColor3", "Accent")
+    New("UIListLayout", {
+        FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 8),
+        SortOrder = Enum.SortOrder.LayoutOrder, Parent = page,
+    })
+    -- More breathing room, matching the reference's card-based layout.
+    U.Pad(page, 12, 8, 12, 16)
 
-	local tab = setmetatable({
-		Name = name, Description = cfg.Description or "",
-		Button = btn, Page = page, BtnText = txt, PaintIcon = paintIcon, Icon = iconName,
-		_window = Window, _parent = page, _page = page, _order = 0,
-	}, {__index = Methods})
-	Window.Tabs[#Window.Tabs + 1] = tab
+    -- Optional inner search host.  The header search is always available;
+    -- explicit Search=true still shows the old per-page search bar.
+    local searchHost = New("Frame", {
+        Name = "PageSearchHost", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, LayoutOrder = 0, Parent = page,
+    })
+    New("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = searchHost})
 
-	Library:Connect(btn.MouseButton1Click, function() Window:_SelectTab(tab) end)
+    local columns = New("Frame", {
+        Name = "Columns", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, LayoutOrder = 1, Parent = page,
+    })
+    local columnsLayout = New("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 12),
+        HorizontalAlignment = Enum.HorizontalAlignment.Left, VerticalAlignment = Enum.VerticalAlignment.Top,
+        SortOrder = Enum.SortOrder.LayoutOrder, Parent = columns,
+    })
+    local left = New("Frame", {
+        Name = "LeftColumn", Size = UDim2.new(0.5, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, LayoutOrder = 1, Parent = columns,
+    })
+    local leftLayout = New("UIListLayout", {Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = left})
+    local right = New("Frame", {
+        Name = "RightColumn", Size = UDim2.new(0.5, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, LayoutOrder = 2, Parent = columns,
+    })
+    local rightLayout = New("UIListLayout", {Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = right})
+    local router = New("Folder", {Name = "ComponentRouter", Parent = columns})
+    router:SetAttribute("AuroraColumns", true)
 
-	-- keep inactive/active tab colours correct while a theme blends
-	U.Theme(btn, function()
-		local active = Window.ActiveTab == tab
-		txt.TextColor3 = active and U.Tok("Text") or U.Tok("SubText")
-		paintIcon(active and U.Tok("Accent") or U.Tok("Muted"))
-	end)
+    local full = cfg.FullWidth == true or cfg.Chat == true
+    local function layoutColumns()
+        local w = page.AbsoluteSize.X
+        local stacked = not full and w > 0 and w < 440
+        columnsLayout.FillDirection = stacked and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal
+        columnsLayout.Padding = UDim.new(0, stacked and 10 or 12)
+        left.Size = (full or stacked) and UDim2.new(1, 0, 0, 0) or UDim2.new(0.5, -6, 0, 0)
+        right.Size = UDim2.new(0.5, -6, 0, 0)
+        if stacked then right.Size = UDim2.new(1, 0, 0, 0) end
+        right.Visible = not full
+    end
+    if full then
+        left.Size = UDim2.new(1, 0, 0, 0)
+        right.Visible = false
+    end
+    Library:Connect(page:GetPropertyChangedSignal("AbsoluteSize"), layoutColumns)
+    layoutColumns()
+    Library._columnStates[router] = {
+        page = page, columns = columns, left = left, right = right,
+        leftLayout = leftLayout, rightLayout = rightLayout,
+        pendingLeft = 0, pendingRight = 0, full = full,
+    }
 
-	if #Window.Tabs == 1 then Window:_SelectTab(tab) end
-	return tab
+    local tab = setmetatable({
+        Name = name, Description = cfg.Description or "", Icon = cfg.Icon or firstChar(name),
+        Button = btn, Page = page, BtnText = txt, BtnDot = dot,
+        _window = Window, _parent = router, _page = page, _order = 0,
+        _columns = columns, _searchHost = searchHost, _router = router, _fullWidth = full,
+    }, {__index = Methods})
+    Window.Tabs[#Window.Tabs + 1] = tab
+
+    Library:Connect(btn.Activated, function() Window:_SelectTab(tab) end)
+    U.Theme(btn, function()
+        local active = Window.ActiveTab == tab
+        txt.TextColor3 = active and U.Tok("Text") or U.Tok("SubText")
+        dot.BackgroundColor3 = active and U.Tok("Accent") or U.Tok("Muted")
+    end)
+    if #Window.Tabs == 1 then Window:_SelectTab(tab) end
+    return tab
 end
 
 local origCreate = Library.CreateWindow
@@ -3764,12 +3881,13 @@ local Methods = Library.ComponentMethods
 local PlayersSvc = game:GetService("Players")
 local floor, ceil = math.floor, math.ceil
 local function clampN(x, a, b) return math.max(a, math.min(b, x)) end
-local FONT, FONT_B, FONT_R = Enum.Font.GothamBold, Enum.Font.FredokaOne, Enum.Font.Gotham
+local FONT, FONT_B, FONT_R = Enum.Font.GothamBold, Enum.Font.FredokaOne, Enum.Font.GothamBold
 local FONTS = { Round = FONT_B, Bold = FONT, Regular = FONT_R, Code = Enum.Font.Code }
 local ALIGN = {
 	Left = Enum.TextXAlignment.Left, Center = Enum.TextXAlignment.Center, Right = Enum.TextXAlignment.Right,
 }
-local REG = setmetatable({}, { __mode = "k" })   -- 折叠框 Frame -> 对象
+local REG = Library._collapseRegistry or setmetatable({}, { __mode = "k" })   -- 折叠框 Frame -> 对象
+Library._collapseRegistry = REG
 local TOKENS = {}
 for _, n in ipairs({ "Shell", "Panel", "Card", "CardHover", "CardActive", "Input", "Border", "BorderHi",
 	"Text", "SubText", "Muted", "Accent", "Accent2", "AccentGlow", "Good", "Warn", "Bad", "OnAccent" }) do
@@ -3845,13 +3963,8 @@ local function card(self, h, name)
 		BorderSizePixel = 0, LayoutOrder = self._order, Parent = self._parent,
 	})
 	Library:Bind(f, "BackgroundColor3", "Card")
-	round(f, 10)
-	if self._flat then
-		f:SetAttribute("Flat", true)
-		f.BackgroundTransparency = 1
-	else
-		line(f, "Border", 0.3)
-	end
+	round(f, 12)
+	line(f, "Border", 0.5)
 	return f
 end
 local function plain(self, name, h)
@@ -4271,7 +4384,7 @@ function Methods:AddCode(cfg)
 		round(b, 99)
 		Library:Bind(b, "BackgroundColor3", "Input")
 		Library:Bind(b, "TextColor3", "Accent")
-		b.MouseButton1Click:Connect(function()
+		b.Activated:Connect(function()
 			pcall(clip, raw)
 			b.Text = "已复制"
 			task.delay(1.2, function() if b.Parent then b.Text = "复制" end end)
@@ -4302,135 +4415,63 @@ function Methods:AddCustom(cfg)
 end
 
 ------------------------------------------------------------------
--- 两列布局：直接加在页面上的连续折叠卡片排成左右两列
-------------------------------------------------------------------
-local function estimate(wrap)   -- 按脚本内容估高，不依赖还没渲染出来的 AbsoluteSize
-	local g = REG[wrap]
-	local head, body = wrap:FindFirstChild("Head"), wrap:FindFirstChild("Body")
-	local h = head and head.Size.Y.Offset or 34
-	if g and body and g:IsOpen() then
-		for _, ch in ipairs(body:GetChildren()) do
-			if ch:IsA("GuiObject") and ch.Visible then
-				local y = ch.Size.Y.Offset
-				if REG[ch] then y = estimate(ch) elseif y == 0 then y = 60 end
-				h = h + y + 2
-			end
-		end
-	end
-	return h
-end
-local function columnsFor(tab)
-	local c = tab._columns
-	if c and c.frame.Parent == tab._parent and c.frame.LayoutOrder == tab._order then return c end
-	tab._order = (tab._order or 0) + 1
-	local frame = New("Frame", {
-		Name = "Columns", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1, LayoutOrder = tab._order, Parent = tab._parent,
-	})
-	New("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal, Wraps = true, Padding = UDim.new(0, 8),
-		SortOrder = Enum.SortOrder.LayoutOrder, Parent = frame,
-	})
-	c = { frame = frame }
-	for i, name in ipairs({ "Left", "Right" }) do
-		local col = New("Frame", {
-			Name = name, Size = UDim2.new(0.5, -5, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-			BackgroundTransparency = 1, LayoutOrder = i, Parent = frame,
-		})
-		vlist(col, 8)
-		c[name] = { frame = col, items = {} }
-	end
-	local function fit()   -- 页面太窄时改成单列
-		local w = tab.Page.AbsoluteSize.X
-		local size = (w > 0 and w < 340) and UDim2.new(1, 0, 0, 0) or UDim2.new(0.5, -5, 0, 0)
-		c.Left.frame.Size, c.Right.frame.Size = size, size
-	end
-	local conn = tab.Page:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-	frame.Destroying:Connect(function() conn:Disconnect() end)
-	fit()
-	tab._columns = c
-	return c
-end
-local function pickColumn(c, side)
-	side = type(side) == "string" and side:lower() or ""
-	if side == "left" then return c.Left end
-	if side == "right" then return c.Right end
-	local function total(col)
-		local n = 0
-		for _, w in ipairs(col.items) do n = n + estimate(w) + 8 end
-		return n
-	end
-	return total(c.Right) < total(c.Left) and c.Right or c.Left
-end
-
-------------------------------------------------------------------
--- Collapse（带标题栏的可折叠卡片，里面可放任何组件，可嵌套）
---   Name, Description, Icon, Color, Right, Badge, Open, Rail, Side = "Left"/"Right"
+-- Collapse（可装饰的折叠容器，里面可放任何组件，可嵌套）
+--   Name, Description, Icon, Color, Right, Badge, Open, Rail
 ------------------------------------------------------------------
 function Methods:AddCollapse(cfg)
 	cfg = type(cfg) == "string" and { Name = cfg } or cfg or {}
-	local parent, order, column = self._parent, 0, nil
-	if self.Page and self._parent == self.Page then
-		column = pickColumn(columnsFor(self), cfg.Side)
-		parent, order = column.frame, #column.items + 1
-	else
-		self._order = (self._order or 0) + 1
-		order = self._order
-	end
+	self._order = (self._order or 0) + 1
 	local hasDesc = cfg.Description and cfg.Description ~= ""
-	local HEAD = hasDesc and 46 or 34
+	local HEAD = hasDesc and 54 or 42
 	local open = cfg.Open ~= false
 	local wrap = New("Frame", {
-		Name = "Collapse", Size = UDim2.new(1, 0, 0, HEAD), BorderSizePixel = 0, LayoutOrder = order, Parent = parent,
+		Name = "Collapse", Size = UDim2.new(1, 0, 0, HEAD), BackgroundTransparency = 0.08,
+		BorderSizePixel = 0, LayoutOrder = self._order, Parent = self._parent,
 	})
 	Library:Bind(wrap, "BackgroundColor3", "Card")
-	round(wrap, 10)
-	line(wrap, "Border", 0.2)
+	round(wrap, 12)
+	line(wrap, "Border", 0.5)
 	local head = New("TextButton", {
 		Name = "Head", Size = UDim2.new(1, 0, 0, HEAD), Text = "", AutoButtonColor = false,
 		BorderSizePixel = 0, Parent = wrap,
 	})
-	Library:Bind(head, "BackgroundColor3", "CardHead")
-	round(head, 10)
-	-- 展开时把标题栏的下边补成直角
-	local fill = New("Frame", {
-		Position = UDim2.new(0, 0, 1, -10), Size = UDim2.new(1, 0, 0, 10), BorderSizePixel = 0, ZIndex = 0,
-		Visible = false, Parent = head,
-	})
-	fill.BackgroundColor3 = head.BackgroundColor3
-	head:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() fill.BackgroundColor3 = head.BackgroundColor3 end)
-
-	do
-		local icon, paintIcon = Library.MakeIcon(head, cfg.Icon or "box", 16)
-		icon.AnchorPoint = Vector2.new(0, 0.5)
-		icon.Position = UDim2.new(0, 10, 0.5, 0)
-		local cv = New("Color3Value", { Name = "_icon", Parent = head })
-		paint(cv, "Value", cfg.Color, "Accent")
-		paintIcon(cv.Value)
-		cv.Changed:Connect(paintIcon)
+	Library:Bind(head, "BackgroundColor3", "Card")
+	round(head, 12)
+	line(head, "Border", 0.5)
+	local x = 14
+	if cfg.Icon then
+		x = 48
+		local ib = New("Frame", {
+			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(28, 28),
+			BackgroundTransparency = 0.82, BorderSizePixel = 0, Parent = head,
+		})
+		round(ib, 9)
+		paint(ib, "BackgroundColor3", cfg.Color, "Accent")
+		local il = New("TextLabel", {
+			BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Text = tostring(cfg.Icon),
+			TextSize = 15, Font = FONT_B, Parent = ib,
+		})
+		paint(il, "TextColor3", cfg.Color, "Accent")
 	end
-	local x = 33
-	local reserve = (cfg.Right or cfg.Badge) and 70 or 0
-	local title = txt(head, tostring(cfg.Name or "折叠框"), 12, "Text", FONT_B, {
-		Name = "Title",
-		Position = UDim2.fromOffset(x, hasDesc and 6 or 0), Size = UDim2.new(1, -(x + 28 + reserve), 0, hasDesc and 18 or HEAD),
-		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2,
+	local reserve = (cfg.Right or cfg.Badge) and 120 or 0
+	local title = txt(head, tostring(cfg.Name or "折叠框"), 14, "Text", FONT_B, {
+		Position = UDim2.fromOffset(x, hasDesc and 8 or 0), Size = UDim2.new(1, -(x + 40 + reserve), 0, hasDesc and 20 or HEAD),
+		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	local desc
 	if hasDesc then
-		desc = txt(head, tostring(cfg.Description), 10, "SubText", FONT_R, {
-			Position = UDim2.fromOffset(x, 25), Size = UDim2.new(1, -(x + 28 + reserve), 0, 14),
-			TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2,
+		desc = txt(head, tostring(cfg.Description), 12, "Muted", FONT_R, {
+			Position = UDim2.fromOffset(x, 29), Size = UDim2.new(1, -(x + 40 + reserve), 0, 16),
+			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
 	end
-	local rightL = txt(head, "", 11, "Muted", FONT, {
-		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -28, 0, 0), Size = UDim2.fromOffset(66, HEAD),
-		TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2,
+	local rightL = txt(head, "", 12, "Muted", FONT, {
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -38, 0, 0), Size = UDim2.fromOffset(100, HEAD),
+		TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	local badge = New("TextLabel", {
-		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -28, 0.5, 0), Size = UDim2.fromOffset(22, 18),
-		BackgroundTransparency = 0.8, BorderSizePixel = 0, TextSize = 10, Font = FONT_B, Visible = false,
-		ZIndex = 2, Parent = head,
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.fromOffset(24, 20),
+		BackgroundTransparency = 0.8, BorderSizePixel = 0, TextSize = 11, Font = FONT_B, Visible = false, Parent = head,
 	})
 	round(badge, 99)
 	paint(badge, "BackgroundColor3", cfg.Color, "Accent")
@@ -4438,11 +4479,11 @@ function Methods:AddCollapse(cfg)
 	local function layoutRight()
 		local bw = 0
 		if badge.Visible then
-			bw = math.max(22, even(ceil(TextService:GetTextSize(badge.Text, 10, FONT_B, Vector2.new(300, 40)).X) + 14))
-			badge.Size = UDim2.fromOffset(bw, 18)
-			bw = bw + 4
+			bw = math.max(24, even(ceil(TextService:GetTextSize(badge.Text, 11, FONT_B, Vector2.new(300, 40)).X) + 16))
+			badge.Size = UDim2.fromOffset(bw, 20)
+			bw = bw + 6
 		end
-		rightL.Position = UDim2.new(1, -(28 + bw), 0, 0)
+		rightL.Position = UDim2.new(1, -(38 + bw), 0, 0)
 	end
 	local function setBadge(t)
 		if t == nil or t == "" then badge.Visible = false else badge.Text = tostring(t) badge.Visible = true end
@@ -4450,38 +4491,35 @@ function Methods:AddCollapse(cfg)
 	end
 	rightL.Text = tostring(cfg.Right or "")
 	setBadge(cfg.Badge)
-	local chev = txt(head, "›", 20, "SubText", FONT_B, {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -15, 0.5, 0),
-		Size = UDim2.fromOffset(18, 18), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2,
+	local chev = txt(head, "›", 22, "SubText", FONT_B, {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -20, 0.5, 0),
+		Size = UDim2.fromOffset(20, 20), TextXAlignment = Enum.TextXAlignment.Center,
 	})
 	local rail = New("Frame", {
-		Size = UDim2.fromOffset(2, 0), Position = UDim2.fromOffset(2, HEAD + 6), BorderSizePixel = 0,
-		BackgroundTransparency = 0.55, Visible = false, ZIndex = 2, Parent = wrap,
+		Size = UDim2.fromOffset(2, 0), Position = UDim2.fromOffset(6, HEAD + 8), BorderSizePixel = 0,
+		BackgroundTransparency = 0.55, Visible = false, Parent = wrap,
 	})
 	round(rail, 99)
 	paint(rail, "BackgroundColor3", cfg.Color, "Accent")
-	local hasRail = cfg.Rail == true
+	local hasRail = cfg.Rail ~= false
 	local body = New("Frame", {
-		Name = "Body", Position = UDim2.fromOffset(0, HEAD), Size = UDim2.new(1, 0, 0, 0),
+		Name = "Body", Position = UDim2.fromOffset(0, HEAD + 8), Size = UDim2.new(1, 0, 0, 0),
 		BackgroundTransparency = 1, Visible = false, Parent = wrap,
 	})
-	local layout = New("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = body })
-	pad(body, 4, 4, 4, 4)
+	local layout = New("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = body })
+	pad(body, 16, 0, 0, 0)
 	local g = setmetatable({
-		_parent = body, _page = self._page, _window = self._window, _order = 0, _flat = true,
-		Frame = wrap, Body = body,
+		_parent = body, _page = self._page, _window = self._window, _order = 0, Frame = wrap, Body = body,
 	}, { __index = Methods })
 	local hs
 	local function relayout()
 		if not hs then return end
 		local p = clampN(hs.x, 0, 1)
 		local bh = layout.AbsoluteContentSize.Y
-		if bh > 0 then bh = bh + 8 end
 		body.Size = UDim2.new(1, 0, 0, bh)
-		wrap.Size = UDim2.new(1, 0, 0, HEAD + floor(bh * p + 0.5))
-		rail.Size = UDim2.fromOffset(2, math.max(floor((bh - 12) * p + 0.5), 0))
+		wrap.Size = UDim2.new(1, 0, 0, HEAD + floor((bh + 8) * p + 0.5))
+		rail.Size = UDim2.fromOffset(2, math.max(floor(bh * p + 0.5), 0))
 		body.Visible = p > 0.01
-		fill.Visible = p > 0.01 and bh > 0
 		rail.Visible = hasRail and p > 0.01
 		wrap.ClipsDescendants = p > 0.001 and p < 0.999
 		chev.Rotation = 90 * p
@@ -4497,35 +4535,28 @@ function Methods:AddCollapse(cfg)
 	function g:SetRight(t) rightL.Text = tostring(t or "") end
 	function g:SetBadge(t) setBadge(t) end
 	function g:SetVisible(v) wrap.Visible = v and true or false end
-	function g:Destroy()
-		if column then
-			local i = table.find(column.items, wrap)
-			if i then table.remove(column.items, i) end
-		end
-		wrap:Destroy()
-	end
-	Library:Connect(head.MouseButton1Click, function() g:Toggle() end)
+	function g:Destroy() wrap:Destroy() end
+	Library:Connect(head.Activated, function() g:Toggle() end)
 	Library:Connect(head.MouseEnter, function()
-		if not Library.IsTouch then
-			TweenService:Create(head, TweenInfo.new(0.16), { BackgroundColor3 = tok("CardHead"):Lerp(WHITE, 0.05) }):Play()
-		end
+		TweenService:Create(head, TweenInfo.new(0.16), { BackgroundColor3 = tok("CardHover") }):Play()
 	end)
 	Library:Connect(head.MouseLeave, function()
-		TweenService:Create(head, TweenInfo.new(0.22), { BackgroundColor3 = tok("CardHead") }):Play()
+		TweenService:Create(head, TweenInfo.new(0.22), { BackgroundColor3 = tok("Card") }):Play()
 	end)
 	REG[wrap] = g
-	if column then column.items[#column.items + 1] = wrap end
 	relayout()
 	return g
 end
-
--- AddGroup 与 AddCollapse 用同一种卡片
-function Methods:AddGroup(cfg)
-	cfg = type(cfg) == "string" and { Name = cfg } or cfg or {}
-	local c = {}
-	for k, v in pairs(cfg) do c[k] = v end
-	c.Name = c.Name or "Group"
-	return self:AddCollapse(c)
+-- 旧的 AddGroup 也登记一下，搜索时才能自动展开
+do
+	local origGroup = Methods.AddGroup
+	if origGroup then
+		Methods.AddGroup = function(self, cfg)
+			local g = origGroup(self, cfg)
+			if g and g.Frame then REG[g.Frame] = g end
+			return g
+		end
+	end
 end
 
 ------------------------------------------------------------------
@@ -4711,10 +4742,10 @@ function Methods:AddModelViewer(cfg)
 			update()
 		end
 	end)
-	bMinus.MouseButton1Click:Connect(function() zoom = clampN(zoom + 0.15, 0.45, 2) update() end)
-	bPlus.MouseButton1Click:Connect(function() zoom = clampN(zoom - 0.15, 0.45, 2) update() end)
-	bAuto.MouseButton1Click:Connect(function() auto = not auto idle = 0 paintAuto() end)
-	bReset.MouseButton1Click:Connect(function() yaw, pitch, zoom, vel = 0, 0.1, 1, 0 update() end)
+	bMinus.Activated:Connect(function() zoom = clampN(zoom + 0.15, 0.45, 2) update() end)
+	bPlus.Activated:Connect(function() zoom = clampN(zoom - 0.15, 0.45, 2) update() end)
+	bAuto.Activated:Connect(function() auto = not auto idle = 0 paintAuto() end)
+	bReset.Activated:Connect(function() yaw, pitch, zoom, vel = 0, 0.1, 1, 0 update() end)
 	local conn
 	conn = RunService.RenderStepped:Connect(function(dt)
 		if not vp.Parent then
@@ -4789,37 +4820,36 @@ local function setVis(f, show)
 end
 local function isGroup(ch) return ch.Name == "Group" or ch.Name == "Collapse" end
 local function filter(container, q)
-	local any = false
-	for _, ch in ipairs(container:GetChildren()) do
-		if ch.Name == "Columns" then
-			local l = filter(ch.Left, q)
-			local r = filter(ch.Right, q)
-			local show = q == "" or l or r
-			setVis(ch, show)
-			if l or r then any = true end
-		elseif ch:IsA("GuiObject") and ch.Name ~= "AuroraSearch" then
-			local show
-			if isGroup(ch) then
-				local head, body = ch:FindFirstChild("Head"), ch:FindFirstChild("Body")
-				if q == "" then
-					if body then filter(body, "") end
-					show = true
-				elseif head and textOf(head):find(q, 1, true) then
-					if body then filter(body, "") end
-					show = true
-				else
-					show = body and filter(body, q) or false
-				end
-				if show and q ~= "" and REG[ch] then REG[ch]:SetOpen(true) end
-			else
-				show = q == "" or textOf(ch):find(q, 1, true) ~= nil
-			end
-			setVis(ch, show)
-			if show then any = true end
-		end
-	end
-	return any
+    local any = false
+    for _, ch in ipairs(container:GetChildren()) do
+        if ch:IsA("GuiObject") and ch.Name ~= "AuroraSearch" and ch.Name ~= "PageSearchHost" then
+            if ch.Name == "Columns" or ch.Name == "LeftColumn" or ch.Name == "RightColumn" then
+                if filter(ch, q) then any = true end
+            else
+                local show
+                if isGroup(ch) then
+                    local head, body = ch:FindFirstChild("Head"), ch:FindFirstChild("Body")
+                    if q == "" then
+                        if body then filter(body, "") end
+                        show = true
+                    elseif head and textOf(head):find(q, 1, true) then
+                        if body then filter(body, "") end
+                        show = true
+                    else
+                        show = body and filter(body, q) or false
+                    end
+                    if show and q ~= "" and REG[ch] then REG[ch]:SetOpen(true) end
+                else
+                    show = q == "" or textOf(ch):find(q, 1, true) ~= nil
+                end
+                setVis(ch, show)
+                if show then any = true end
+            end
+        end
+    end
+    return any
 end
+
 local function searchBar(parent, placeholder, order, onChange)
 	local bar = New("Frame", {
 		Name = "AuroraSearch", Size = UDim2.new(1, 0, 0, 38), BorderSizePixel = 0, LayoutOrder = order, Parent = parent,
@@ -4868,38 +4898,60 @@ local function searchBar(parent, placeholder, order, onChange)
 		clear.Visible = box.Text ~= ""
 		onChange(norm(box.Text))
 	end)
-	clear.MouseButton1Click:Connect(function() box.Text = "" end)
+	clear.Activated:Connect(function() box.Text = "" end)
 	return bar, box, count
+end
+local function attachSearch(tab)
+	local count
+	local _, _, cnt = searchBar(tab._searchHost or tab.Page, "搜索本页…", 0, function(q)
+		if q == "" then
+			filter(tab.Page, "")
+			count.Text = ""
+			return
+		end
+		count.Text = filter(tab.Page, q) and "" or "无结果"
+	end)
+	count = cnt
 end
 -- Clear 不要把搜索条删掉
 function Methods:Clear()
-	for _, ch in ipairs(self._parent:GetChildren()) do
-		if ch:IsA("GuiObject") and ch.Name ~= "AuroraSearch" then ch:Destroy() end
-	end
-	self._order = 0
-	self._columns = nil
+    local function clear(container)
+        if not container then return end
+        for _, ch in ipairs(container:GetChildren()) do
+            if ch:IsA("GuiObject") and ch.Name ~= "AuroraSearch" then ch:Destroy() end
+        end
+    end
+    if self._columns then
+        clear(self._columns:FindFirstChild("LeftColumn"))
+        clear(self._columns:FindFirstChild("RightColumn"))
+    else
+        clear(self._parent)
+    end
+    local state = self._router and Library._columnStates[self._router]
+    if state then state.pendingLeft, state.pendingRight = 0, 0 end
+    self._order = 0
 end
 
 -- 全局搜索页
 local function collect(container, path, tab, out)
-	for _, ch in ipairs(container:GetChildren()) do
-		if ch.Name == "Columns" then
-			collect(ch.Left, path, tab, out)
-			collect(ch.Right, path, tab, out)
-		elseif ch:IsA("GuiObject") and ch.Name ~= "AuroraSearch" then
-			if isGroup(ch) then
-				local head = ch:FindFirstChild("Head")
-				local t = head and titleOf(head) or "分组"
-				out[#out + 1] = { frame = ch, title = t, path = path, text = head and textOf(head) or "", tab = tab }
-				local body = ch:FindFirstChild("Body")
-				if body then collect(body, path .. " › " .. t, tab, out) end
-			else
-				local tx = textOf(ch)
-				if tx ~= "" then out[#out + 1] = { frame = ch, title = titleOf(ch), path = path, text = tx, tab = tab } end
-			end
-		end
-	end
+    for _, ch in ipairs(container:GetChildren()) do
+        if ch:IsA("GuiObject") and ch.Name ~= "AuroraSearch" and ch.Name ~= "PageSearchHost" then
+            if ch.Name == "Columns" or ch.Name == "LeftColumn" or ch.Name == "RightColumn" then
+                collect(ch, path, tab, out)
+            elseif isGroup(ch) then
+                local head = ch:FindFirstChild("Head")
+                local t = head and titleOf(head) or "分组"
+                out[#out + 1] = { frame = ch, title = t, path = path, text = head and textOf(head) or "", tab = tab }
+                local body = ch:FindFirstChild("Body")
+                if body then collect(body, path .. " › " .. t, tab, out) end
+            else
+                local tx = textOf(ch)
+                if tx ~= "" then out[#out + 1] = { frame = ch, title = titleOf(ch), path = path, text = tx, tab = tab } end
+            end
+        end
+    end
 end
+
 local function flashAt(win, f)
 	if not f.Parent or not win.PageHost.Parent then return end
 	local o = New("Frame", {
@@ -4935,13 +4987,15 @@ local function jump(win, e)
 	end)
 end
 local function buildSearchTab(win, baseAdd)
-	local tab = baseAdd(win, { Name = "搜索", Icon = "search", Description = "在所有页面里查找功能" })
+	local tab = baseAdd(win, { Name = "搜索", Description = "在所有页面里查找功能" })
 	tab._isSearch = true
 	tab.Button.LayoutOrder = 9999
 	local page = tab.Page
+	local host = tab._searchHost or page
+	if tab._searchHost then tab._searchHost.Visible = true end
 	local results = New("Frame", {
 		Name = "Results", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1, LayoutOrder = 2, Parent = page,
+		BackgroundTransparency = 1, LayoutOrder = 2, Parent = host,
 	})
 	vlist(results, 6)
 	local hint = txt(results, "输入关键字，搜索所有页面里的功能", 12, "Muted", FONT_R, {
@@ -4988,14 +5042,14 @@ local function buildSearchTab(win, baseAdd)
 					txt(b, e.path, 11, "Muted", FONT_R, {
 						Position = UDim2.fromOffset(30, 25), Size = UDim2.new(1, -44, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd,
 					})
-					b.MouseButton1Click:Connect(function() jump(win, e) end)
+					b.Activated:Connect(function() jump(win, e) end)
 				end
 			end
 			hint.Text = n == 0 and "没有找到匹配的功能" or ""
 			hint.Visible = n == 0
 		end)
 	end
-	searchBar(page, "搜索全部功能…", 1, run)
+	searchBar(host, "搜索全部功能…", 1, run)
 	return tab
 end
 
@@ -5010,22 +5064,12 @@ Library.CreateWindow = function(self, cfg)
 	local baseAdd = w.AddTab
 	local wantGlobal = not (cfg and cfg.GlobalSearch == false)
 	local searchTab
-	-- 顶栏搜索框：过滤当前页
-	Library:Connect(w.SearchBox:GetPropertyChangedSignal("Text"), function()
-		local tab = w.ActiveTab
-		if not (tab and tab._searchable) then return end
-		local q = norm(w.SearchBox.Text)
-		local found = filter(tab.Page, q)
-		w.SearchNone.Visible = q ~= "" and not found
-	end)
 	w.AddTab = function(win, tcfg)
 		if type(tcfg) == "string" then tcfg = { Name = tcfg } end
 		tcfg = tcfg or {}
 		local tab = baseAdd(win, tcfg)
-		if tcfg.Search ~= false and Library.TabSearch ~= false then
-			tab._searchable = true
-			win:_SyncSearch()
-		end
+		if tcfg.Search ~= false and Library.TabSearch ~= false then attachSearch(tab) end
+		if tab._searchHost and not tab._isSearch and tcfg.Search ~= true then tab._searchHost.Visible = false end
 		if wantGlobal and not searchTab then searchTab = buildSearchTab(win, baseAdd) end
 		return tab
 	end
@@ -5041,6 +5085,16 @@ Library.CreateWindow = function(self, cfg)
 	end
 	return w
 end
+
+Library._SearchPage = function(tab, query)
+    if not tab or not tab.Page then return false end
+    local q = norm(tostring(query or ""))
+    if q == "" then
+        filter(tab.Page, "")
+        return true
+    end
+    return filter(tab.Page, q)
+end
 end
 -- ===================== END OF PART 5 =====================
 
@@ -5049,7 +5103,7 @@ assert(Library and Library.ComponentMethods, "Aurora: 请先粘贴 Part 3")
 do
 
 local Methods = Library.ComponentMethods
-local FONT, FONT_B, FONT_R = Enum.Font.GothamBold, Enum.Font.FredokaOne, Enum.Font.Gotham
+local FONT, FONT_B, FONT_R = Enum.Font.GothamBold, Enum.Font.FredokaOne, Enum.Font.GothamBold
 
 ------------------------------------------------------------------
 -- small local helpers (Part 3's helpers are private to its block)
@@ -5109,9 +5163,9 @@ local function newCard(self)
 		BorderSizePixel = 0, LayoutOrder = self._order, Parent = self._parent,
 	})
 	Library:Bind(card, "BackgroundColor3", "Card")
-	round(card, 10)
-	if self._flat then card.BackgroundTransparency = 1 else line(card, "Border", 0.3) end
-	pad(card, 12, 10, 12, 10)
+	round(card, 12)
+	line(card, "Border", 0.5)
+	pad(card, 14, 12, 14, 14)
 	New("UIListLayout", {Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = card})
 	return card
 end
@@ -5160,7 +5214,6 @@ function Methods:AddThemeGrid(cfg)
 	})
 
 	local tiles, current = {}, Library.ThemeName
-	local tileSize = self._flat and UDim2.new(0.5, -4, 0, 64) or UDim2.fromOffset(100, 68)
 	local c = {Frame = card}
 
 	local function paint(t, animate)
@@ -5197,7 +5250,7 @@ function Methods:AddThemeGrid(cfg)
 			local onAcc   = pick(tk, "OnAccent", Color3.fromRGB(20, 22, 28))
 
 			local btn = New("TextButton", {
-				Name = name, Size = tileSize, BorderSizePixel = 0, Text = "",
+				Name = name, Size = UDim2.fromOffset(100, 68), BorderSizePixel = 0, Text = "",
 				AutoButtonColor = false, BackgroundColor3 = panel, LayoutOrder = i, Parent = wrap,
 			})
 			round(btn, 12)
@@ -5221,15 +5274,15 @@ function Methods:AddThemeGrid(cfg)
 			})
 			round(dot, 99)
 			New("TextLabel", {
-				BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 39),
-				Size = UDim2.new(1, self._flat and -14 or -38, 0, 20), Text = name, TextSize = self._flat and 11 or 12, Font = FONT_B,
+				BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 40),
+				Size = UDim2.new(1, -38, 0, 20), Text = name, TextSize = 12, Font = FONT_B,
 				TextColor3 = text, TextXAlignment = Enum.TextXAlignment.Left,
 				TextTruncate = Enum.TextTruncate.AtEnd, BorderSizePixel = 0, Parent = btn,
 			})
 			local badge = New("Frame", {
 				AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -8),
 				Size = UDim2.fromOffset(16, 16), BackgroundColor3 = accent,
-				BackgroundTransparency = 1, BorderSizePixel = 0, Visible = not self._flat, Parent = btn,
+				BackgroundTransparency = 1, BorderSizePixel = 0, Parent = btn,
 			})
 			round(badge, 99)
 			local tick = New("TextLabel", {
@@ -5243,7 +5296,7 @@ function Methods:AddThemeGrid(cfg)
 			}
 			tiles[#tiles + 1] = t
 			paint(t, false)
-			Library:Connect(btn.MouseButton1Click, function() c:Set(name) end)
+			Library:Connect(btn.Activated, function() c:Set(name) end)
 		end
 	end
 
@@ -5314,7 +5367,7 @@ function Methods:AddActions(cfg)
 		Library:Connect(btn.MouseButton1Down, function() tween(btn, 0.1, {BackgroundTransparency = 0.3}) end)
 		Library:Connect(btn.MouseButton1Up, function() tween(btn, 0.25, {BackgroundTransparency = 0}) end)
 		Library:Connect(btn.MouseLeave, function() tween(btn, 0.25, {BackgroundTransparency = 0}) end)
-		Library:Connect(btn.MouseButton1Click, function() fire(b.Callback) end)
+		Library:Connect(btn.Activated, function() fire(b.Callback) end)
 		buttons[b.Id or i] = btn
 	end
 	local c = {Frame = card}
@@ -5331,10 +5384,9 @@ function Library:BuildSettings(Window, opts)
 	opts = opts or {}
 	local tab = Window:AddTab({
 		Name = opts.Name or "设置",
-		Icon = opts.Icon or "settings",
 		Description = opts.Description or "外观、界面与配置",
 	})
-	local baseW, baseH = Window.PrefW or 820, Window.PrefH or 500
+	local baseW, baseH = Window.PrefW or 720, Window.PrefH or 460
 
 	local grid, picker, lockToggle, sizeSlider, speedSlider, autoToggle
 	local nameBox, codeBox, dd, sizeStatus, screenLbl
@@ -5362,14 +5414,14 @@ function Library:BuildSettings(Window, opts)
 	end
 
 	------------------------------------------------ 外观
-	local look = tab:AddCollapse({Name = "外观", Icon = "palette", Side = "Left"})
-	grid = look:AddThemeGrid({Name = "主题"})
-	picker = look:AddColorPicker({
+	tab:AddSection("外观")
+	grid = tab:AddThemeGrid({Name = "主题"})
+	picker = tab:AddColorPicker({
 		Name = "强调色", Description = "覆盖当前主题的强调色",
 		Default = typeof(Library.AccentOverride) == "Color3" and Library.AccentOverride or tok("Accent"),
 		Callback = function(col) Library:SetAccent(col) end,
 	})
-	look:AddButton({
+	tab:AddButton({
 		Name = "恢复主题强调色", ButtonText = "恢复", Style = "Soft",
 		Callback = function()
 			Library:SetAccent(nil)
@@ -5378,14 +5430,14 @@ function Library:BuildSettings(Window, opts)
 	})
 
 	------------------------------------------------ 界面
-	local ui = tab:AddCollapse({Name = "界面", Icon = "monitor", Side = "Right"})
-	lockToggle = ui:AddToggle({
+	tab:AddSection("界面")
+	lockToggle = tab:AddToggle({
 		Name = "锁定窗口", Description = "锁定后不能拖动与缩放",
 		Default = Window.Locked and true or false,
 		Callback = function(v) Window:SetLocked(v) end,
 	})
 	local sizeToken = 0
-	sizeSlider = ui:AddSlider({
+	sizeSlider = tab:AddSlider({
 		Name = "界面大小", Min = 70, Max = 130, Increment = 5, Suffix = "%", Default = sizePct(),
 		Callback = function(v)
 			sizeToken = sizeToken + 1
@@ -5395,7 +5447,7 @@ function Library:BuildSettings(Window, opts)
 			end)
 		end,
 	})
-	ui:AddButton({
+	tab:AddButton({
 		Name = "自动适配屏幕", Description = "回到默认比例,并按当前屏幕重新计算",
 		ButtonText = "适配", Style = "Soft",
 		Callback = function()
@@ -5404,9 +5456,9 @@ function Library:BuildSettings(Window, opts)
 			toast("已适配", "窗口尺寸已按当前屏幕重新计算", "Success")
 		end,
 	})
-	sizeStatus = ui:AddStatus({Name = "窗口尺寸", Text = "…", Status = "Info"})
-	screenLbl = ui:AddLabel({Text = "屏幕 …"})
-	speedSlider = ui:AddSlider({
+	sizeStatus = tab:AddStatus({Name = "窗口尺寸", Text = "…", Status = "Info"})
+	screenLbl = tab:AddLabel({Text = "屏幕 …"})
+	speedSlider = tab:AddSlider({
 		Name = "动画速度", Min = 0.4, Max = 2, Increment = 0.05, Suffix = "x",
 		Default = Library.AnimSpeed or 1,
 		Callback = function(v)
@@ -5416,12 +5468,12 @@ function Library:BuildSettings(Window, opts)
 	})
 
 	------------------------------------------------ 配置
-	local conf = tab:AddCollapse({Name = "配置", Icon = "save", Side = "Right"})
-	nameBox = conf:AddTextbox({
+	tab:AddSection("配置")
+	nameBox = tab:AddTextbox({
 		Name = "配置名称", Description = "保存或载入时使用", Default = "default",
 		Placeholder = "名称", Width = 130, MaxLength = 24,
 	})
-	dd = conf:AddDropdown({
+	dd = tab:AddDropdown({
 		Name = "已保存配置", Options = {}, Placeholder = "暂无",
 		Callback = function(v) if v then nameBox:Set(v, true) end end,
 	})
@@ -5466,7 +5518,7 @@ function Library:BuildSettings(Window, opts)
 			toast("删除失败", err or "", "Danger")
 		end
 	end
-	conf:AddActions({
+	tab:AddActions({
 		Name = "配置管理",
 		Buttons = {
 			{Text = "保存", Callback = doSave},
@@ -5478,7 +5530,7 @@ function Library:BuildSettings(Window, opts)
 
 	local clipSet = setclipboard or toclipboard or (syn and syn.write_clipboard)
 	local clipGet = getclipboard or fromclipboard
-	codeBox = conf:AddTextbox({
+	codeBox = tab:AddTextbox({
 		Name = "配置代码", Description = "导出会写到这里,导入从这里读取",
 		Placeholder = "粘贴配置代码", Width = 150,
 	})
@@ -5515,17 +5567,17 @@ function Library:BuildSettings(Window, opts)
 			else toast("导入失败", "读取剪贴板失败", "Danger") end
 		end}
 	end
-	conf:AddActions({Name = "导入 / 导出", Buttons = ioButtons})
+	tab:AddActions({Name = "导入 / 导出", Buttons = ioButtons})
 
-	autoToggle = conf:AddToggle({
+	autoToggle = tab:AddToggle({
 		Name = "自动保存", Description = "改动后自动写入名为 autosave 的配置",
 		Default = Library.AutoSaveName ~= nil,
 		Callback = function(v) Library:SetAutoSave(v and "autosave" or nil) end,
 	})
 
 	------------------------------------------------ 高级
-	local adv = tab:AddCollapse({Name = "高级", Icon = "wrench", Side = "Left"})
-	adv:AddButton({
+	tab:AddSection("高级")
+	tab:AddButton({
 		Name = "恢复默认外观", Description = "主题、强调色、动画速度、界面大小",
 		ButtonText = "恢复", Style = "Soft",
 		Callback = function()
@@ -5540,7 +5592,7 @@ function Library:BuildSettings(Window, opts)
 		end,
 	})
 	local armed = false
-	adv:AddButton({
+	tab:AddButton({
 		Name = "关闭界面", Description = "需要在 3 秒内点两次确认",
 		ButtonText = "关闭", Style = "Danger",
 		Callback = function()
@@ -5553,7 +5605,7 @@ function Library:BuildSettings(Window, opts)
 			end
 		end,
 	})
-	adv:AddParagraph({
+	tab:AddParagraph({
 		Title = "Aurora UI v" .. tostring(Library.Version),
 		Content = "配置文件保存在 AuroraUI/configs 目录。主题、强调色、动画速度和窗口位置、大小都会随配置一起保存。",
 	})
@@ -5568,14 +5620,14 @@ function Library:BuildSettings(Window, opts)
 		local locked = Window.Locked and true or false
 		if lockToggle:Get() ~= locked then lockToggle:Set(locked, true) end
 		local s = string.format("%d×%d", floor(Window.Width or 0), floor(Window.Height or 0))
-		if s ~= lastSize then lastSize = s sizeStatus:Set(s, "Info") end
+		if s ~= lastSize then lastSize = s; sizeStatus:Set(s, "Info") end
 		local ok, a, b = pcall(Library.Viewport)
 		if ok then
 			local vx, vy = a, b
 			if typeof(a) == "Vector2" then vx, vy = a.X, a.Y end
 			if type(vx) == "number" and type(vy) == "number" then
 				local t = string.format("屏幕 %d×%d · 触控 %s", floor(vx), floor(vy), Library.IsTouch and "是" or "否")
-				if t ~= lastScreen then lastScreen = t screenLbl:Set(t) end
+				if t ~= lastScreen then lastScreen = t; screenLbl:Set(t) end
 			end
 		end
 	end)
@@ -5642,7 +5694,7 @@ do
 		good = Color3.fromRGB(92, 214, 160), warn = Color3.fromRGB(245, 185, 90), bad = Color3.fromRGB(245, 100, 115),
 		btn = Color3.fromRGB(40, 40, 62),
 	}
-	local F, FB = Enum.Font.Gotham, Enum.Font.GothamBold
+	local F, FB = Enum.Font.GothamBold, Enum.Font.GothamBold
 	local ERR = {
 		muted = "你已被禁言", banned = "你已被封禁", allmuted = "全体禁言中", dmuted = "你已被禁止私聊",
 		rate = "操作太快了", notfriend = "对方还不是你的好友", nouser2 = "对方还没使用过聊天",
@@ -5715,7 +5767,7 @@ do
 		local S = {
 			uid = tostring(LP.UserId), role = "", me = { pm = false, dm = false, ban = false }, all = false, ow = "",
 			adSet = {}, pmSet = {}, dmSet = {}, banSet = {}, fr = {}, frMap = {}, rq = {}, rqSet = {}, sent = {},
-			cur = "world", read = {}, badge = -1,
+			cur = "world", read = {}, badge = -1, sideOpen = cfg.SideOpen == true,
 			w = { msgs = {}, since = 0 }, d = { msgs = {}, since = {} },
 		}
 		local TOKF = "aurora_chat_" .. S.uid .. ".tok"
@@ -5739,6 +5791,7 @@ do
 		local UI = { rows = {} }
 		local go, renderChannel, renderSide, renderReq, updateHeader, updateInput, updateBadge, refreshAll
 		local markRead, openCard, closeCard, openProfile, openMsgMenu
+		local layoutChat, layoutChatHeader, setSideOpen
 
 		local function toast(msg)
 			pcall(function() Library:Notify({ Title = "聊天", Content = msg, Text = msg, Description = msg, Duration = 3 }) end)
@@ -5836,20 +5889,20 @@ do
 
 		local function mkRow(m)
 			local row = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -2, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = m.id })
-			local av = new("ImageButton", { BackgroundColor3 = C.card, Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(0, 1), AutoButtonColor = false,
+			local av = new("ImageButton", { BackgroundColor3 = C.card, Size = UDim2.fromOffset(34, 34), Position = UDim2.fromOffset(0, 1), AutoButtonColor = false,
 				Image = "rbxthumb://type=AvatarHeadShot&id=" .. m.u .. "&w=150&h=150" }, row)
-			corner(av, 15)
-			av.MouseButton1Click:Connect(function() openProfile({ u = tostring(m.u), n = m.n, d = m.d }) end)
+			corner(av, 17)
+			av.Activated:Connect(function() openProfile({ u = tostring(m.u), n = m.n, d = m.d }) end)
 local mine = tostring(m.u) == S.uid
 if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0, 1) end
-			local body = new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(mine and 0 or 36, 0), Size = UDim2.new(1, -36, 0, 0), AutomaticSize = Enum.AutomaticSize.Y }, row)
-			new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }, body)
+			local body = new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(mine and 0 or 40, 0), Size = UDim2.new(1, -40, 0, 0), AutomaticSize = Enum.AutomaticSize.Y }, row)
+			new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3) }, body)
 			local role = (m.r and m.r ~= "") and m.r or roleOfUid(tostring(m.u))
-			local nl = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 14), LayoutOrder = 1 }, body)
+			local nl = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 }, body)
 			new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4), VerticalAlignment = Enum.VerticalAlignment.Center, HorizontalAlignment = mine and Enum.HorizontalAlignment.Right or Enum.HorizontalAlignment.Left }, nl)
 			if role ~= "" then tagPill(nl, role, mine and 3 or 1) end
 			local nc = (m.u == S.uid and C.acc) or (role == "o" and C.warn) or (role == "a" and C.acc2) or C.text
-			new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, Text = m.d or m.n, TextSize = 12, Font = FB, TextColor3 = nc, LayoutOrder = 2 }, nl)
+			new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, Text = m.d or m.n, TextSize = 13, Font = FB, TextColor3 = nc, LayoutOrder = 2 }, nl)
 			new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, Text = os.date("%H:%M", m.ts or 0), TextSize = 10, Font = F, TextColor3 = C.mut, LayoutOrder = mine and 1 or 3 }, nl)
 			local content
 			if m.k == "i" then
@@ -5860,7 +5913,7 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 				lbl(content, "服务器邀请", 11, C.acc2, FB, { LayoutOrder = 1 })
 				lbl(content, m.t, 13, C.text, F, { LayoutOrder = 2, TextWrapped = true, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
 				local j = btn(content, "加入", C.acc, { Size = UDim2.new(0, 70, 0, 24), LayoutOrder = 3 })
-				j.MouseButton1Click:Connect(function()
+				j.Activated:Connect(function()
 					local pid = tonumber(m.p)
 					if not pid then return end
 					if tostring(game.JobId) == tostring(m.j) then toast("你已经在这个服务器里了") return end
@@ -6094,12 +6147,11 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 			local rows = math.ceil(#btns / 2)
 			local ov = new("TextButton", { Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 20 }, UI.main)
 			corner(ov, 10)
-			ov.MouseButton1Click:Connect(closeCard)
+			ov.Activated:Connect(closeCard)
 			UI.ov = ov
 			local full = 134 + rows * 30 + 8
-			local areaH = UI.main.AbsoluteSize.Y > 0 and UI.main.AbsoluteSize.Y or H
 			local card = new("ScrollingFrame", { BackgroundColor3 = C.card, BorderSizePixel = 0, Active = true, ScrollBarThickness = 2,
-				AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(236, math.min(full, areaH - 12)),
+				AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(236, math.min(full, H - 12)),
 				CanvasSize = UDim2.fromOffset(0, full) }, ov)
 			corner(card, 12)
 			new("UIStroke", { Color = C.line, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, card)
@@ -6121,7 +6173,7 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 				new("UIGridLayout", { CellSize = UDim2.new(0.5, -3, 0, 26), CellPadding = UDim2.fromOffset(6, 4), SortOrder = Enum.SortOrder.LayoutOrder }, grid)
 				for i, bd in ipairs(btns) do
 					local b = btn(grid, bd[1], bd[2], { LayoutOrder = i, TextScaled = false })
-					b.MouseButton1Click:Connect(function() bd[3]() end)
+					b.Activated:Connect(function() bd[3]() end)
 				end
 			end
 			for _, o in ipairs(ov:GetDescendants()) do if o:IsA("GuiObject") then o.ZIndex = 21 end end
@@ -6163,6 +6215,50 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 		end
 
 		-- ============ 侧栏 / 标题 / 输入框 ============
+		layoutChatHeader = function()
+			if not UI.hdr or not UI.title then return end
+			local actionW = 0
+			if UI.allBtn and UI.allBtn.Visible then actionW = 78 end
+			if UI.invBtn and UI.invBtn.Visible then actionW = math.max(actionW, 56) end
+			local reserved = (UI.sideToggle and 60 or 0) + (actionW > 0 and actionW + 8 or 0)
+			UI.title.Size = UDim2.new(1, -(16 + reserved), 1, 0)
+			if UI.allBtn then UI.allBtn.Position = UDim2.new(1, -60, 0.5, 0) end
+			if UI.invBtn then UI.invBtn.Position = UDim2.new(1, -60, 0.5, 0) end
+		end
+		layoutChat = function()
+			if not UI.root or not UI.main or not UI.side then return end
+			local width = UI.root.AbsoluteSize.X
+			if width <= 0 then width = 720 end
+			local overlay = width < 560
+			local sideW
+			if overlay then
+				sideW = math.min(220, math.max(140, width - 24))
+			else
+				sideW = math.min(220, math.max(176, math.floor(width * 0.28 + 0.5)))
+			end
+			local open = S.sideOpen == true
+			UI.main.Position = UDim2.fromOffset(8, 8)
+			if open and not overlay then
+				UI.main.Size = UDim2.new(1, -(sideW + 24), 1, -16)
+			else
+				UI.main.Size = UDim2.new(1, -16, 1, -16)
+			end
+			UI.side.Visible = open
+			UI.side.Position = UDim2.new(1, -sideW - 8, 0, 8)
+			UI.side.Size = UDim2.new(0, sideW, 1, -16)
+			if UI.sideMask then UI.sideMask.Visible = open and overlay end
+			if UI.sideToggle then
+				UI.sideToggle.Text = open and "收起频道" or "频道"
+				UI.sideToggle.BackgroundColor3 = open and C.acc or C.btn
+				UI.sideToggle.TextColor3 = open and Color3.new(1, 1, 1) or C.text
+			end
+			layoutChatHeader()
+		end
+		setSideOpen = function(open)
+			S.sideOpen = open == true
+			layoutChat()
+			if S.sideOpen then renderSide() end
+		end
 		function updateBadge()
 			local n = #S.rq
 			for _, f in ipairs(S.fr) do n = n + unread(f.u) end
@@ -6187,6 +6283,7 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 			UI.allBtn.Text = S.all and "解除全禁" or "全体禁言"
 			UI.allBtn.BackgroundColor3 = S.all and C.good or C.bad
 			UI.invBtn.Visible = S.cur ~= "world" and S.cur ~= "req"
+			layoutChatHeader()
 		end
 		function updateInput()
 			if not UI.bar then return end
@@ -6214,8 +6311,8 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 				order += 1
 				local on = S.cur == key
 				local b = new("TextButton", { Text = "", AutoButtonColor = false, BackgroundColor3 = C.btn, BackgroundTransparency = on and 0 or 1,
-					BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = order }, UI.sideSc)
-				corner(b, 8)
+					BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 34), LayoutOrder = order }, UI.sideSc)
+				corner(b, 9)
 				local d = new("Frame", { BackgroundColor3 = dot, Size = UDim2.fromOffset(7, 7), Position = UDim2.new(0, 8, 0.5, -3), BorderSizePixel = 0 }, b)
 				corner(d, 4)
 				local has = badge and badge > 0
@@ -6231,7 +6328,12 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 					local p = new("Frame", { BackgroundColor3 = C.bad, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(8, 8), BorderSizePixel = 0 }, b)
 					corner(p, 4)
 				end
-				b.MouseButton1Click:Connect(function() go(key) end)
+				b.Activated:Connect(function()
+					go(key)
+					if S.sideOpen and UI.root and UI.root.AbsoluteSize.X > 0 and UI.root.AbsoluteSize.X < 560 then
+						setSideOpen(false)
+					end
+				end)
 			end
 			item("world", "世界频道", C.acc, 0, unread("world") > 0)
 			item("req", "好友请求", C.warn, #S.rq)
@@ -6265,13 +6367,13 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 				local av = new("ImageButton", { BackgroundColor3 = C.bg, AutoButtonColor = false, Position = UDim2.fromOffset(7, 7), Size = UDim2.fromOffset(30, 30),
 					Image = "rbxthumb://type=AvatarHeadShot&id=" .. q.u .. "&w=150&h=150" }, row)
 				corner(av, 15)
-				av.MouseButton1Click:Connect(function() openProfile(q) end)
+				av.Activated:Connect(function() openProfile(q) end)
 				lbl(row, q.d, 13, C.text, FB, { Position = UDim2.fromOffset(44, 6), Size = UDim2.new(1, -150, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd })
 				lbl(row, "@" .. q.n, 10, C.sub, F, { Position = UDim2.fromOffset(44, 24), Size = UDim2.new(1, -150, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd })
 				local ok = btn(row, "同意", C.good, { Position = UDim2.new(1, -108, 0.5, -12), Size = UDim2.fromOffset(48, 24), TextColor3 = Color3.fromRGB(16, 30, 24) })
 				local no = btn(row, "拒绝", C.btn, { Position = UDim2.new(1, -56, 0.5, -12), Size = UDim2.fromOffset(48, 24) })
-				ok.MouseButton1Click:Connect(function() fAct("/hub/accept", q.u, "已同意") end)
-				no.MouseButton1Click:Connect(function() fAct("/hub/decline", q.u, "已拒绝") end)
+				ok.Activated:Connect(function() fAct("/hub/accept", q.u, "已同意") end)
+				no.Activated:Connect(function() fAct("/hub/decline", q.u, "已拒绝") end)
 			end
 		end
 		function refreshAll()
@@ -6287,7 +6389,7 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 		end
 
 		-- ============ 构建界面 ============
-		local tab = Window:AddTab({ Name = cfg.Name or "聊天", Icon = cfg.Icon or "message-circle", Description = "世界频道 · 好友私聊", Search = false })
+		local tab = Window:AddTab({ Name = cfg.Name or "聊天", Description = "世界频道 · 好友私聊", Search = false, FullWidth = true })
 		UI.tab = tab
 		local function build(frame)
 			local root = new("Frame", { BackgroundColor3 = C.bg, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ClipsDescendants = true }, frame)
@@ -6298,26 +6400,44 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 				lbl(root, "当前执行器不支持 request / http_request，聊天无法使用", 12, C.bad, FB, { Position = UDim2.fromOffset(12, 12), Size = UDim2.new(1, -24, 0, 20) })
 				return
 			end
-			local main = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -158, 1, 0) }, root)
+			local main = new("Frame", { Name = "ChatMain", BackgroundTransparency = 1, Size = UDim2.new(1, -16, 1, -16) }, root)
 			UI.main = main
-			local side = new("Frame", { BackgroundColor3 = C.side, BorderSizePixel = 0, Position = UDim2.new(1, -154, 0, 4), Size = UDim2.new(0, 150, 1, -8) }, root)
-			corner(side, 10)
-			local ss = new("ScrollingFrame", { BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -8),
+			local sideMask = new("TextButton", { Name = "ChatSideMask", Text = "", AutoButtonColor = false,
+				BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.55, BorderSizePixel = 0,
+				Size = UDim2.fromScale(1, 1), ZIndex = 8, Visible = false }, root)
+			corner(sideMask, 12)
+			UI.sideMask = sideMask
+			sideMask.Activated:Connect(function() setSideOpen(false) end)
+			local side = new("Frame", { Name = "ChatSide", BackgroundColor3 = C.side, BorderSizePixel = 0,
+				Position = UDim2.new(1, -208, 0, 8), Size = UDim2.new(0, 200, 1, -16), ZIndex = 10, Visible = false }, root)
+			UI.side = side
+			corner(side, 12)
+			new("UIStroke", { Color = C.line, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, side)
+			local sideHdr = new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 4), Size = UDim2.new(1, -16, 0, 28) }, side)
+			UI.sideTitle = lbl(sideHdr, "频道与好友", 12, C.text, FB, { Size = UDim2.new(1, -64, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd })
+			UI.sideClose = btn(sideHdr, "收起", C.btn, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+				Size = UDim2.fromOffset(52, 24), TextSize = 11 })
+			UI.sideClose.Activated:Connect(function() setSideOpen(false) end)
+			local ss = new("ScrollingFrame", { BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(4, 36), Size = UDim2.new(1, -8, 1, -40),
 				ScrollBarThickness = 2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, side)
-			new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3) }, ss)
+			new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) }, ss)
 			UI.sideSc = ss
 
-			local hdr = new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 2), Size = UDim2.new(1, -14, 0, 26) }, main)
-			UI.title = lbl(hdr, "世界频道", 14, C.text, FB, { Size = UDim2.new(1, -90, 1, 0), RichText = true, TextTruncate = Enum.TextTruncate.AtEnd })
-			UI.allBtn = btn(hdr, "全体禁言", C.bad, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(78, 22), Visible = false })
-			UI.invBtn = btn(hdr, "邀请", C.acc, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(56, 22), Visible = false })
-			UI.allBtn.MouseButton1Click:Connect(function() modAct(S.all and "uall" or "all", "") end)
-			UI.invBtn.MouseButton1Click:Connect(sendInvite)
+			local hdr = new("Frame", { Name = "ChatHeader", BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 4), Size = UDim2.new(1, -16, 0, 28) }, main)
+			UI.hdr = hdr
+			UI.title = lbl(hdr, "世界频道", 14, C.text, FB, { Size = UDim2.new(1, -76, 1, 0), RichText = true, TextTruncate = Enum.TextTruncate.AtEnd })
+			UI.sideToggle = btn(hdr, "频道", C.btn, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+				Size = UDim2.fromOffset(52, 24), TextSize = 11 })
+			UI.allBtn = btn(hdr, "全体禁言", C.bad, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -60, 0.5, 0), Size = UDim2.fromOffset(78, 24), Visible = false })
+			UI.invBtn = btn(hdr, "邀请", C.acc, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -60, 0.5, 0), Size = UDim2.fromOffset(56, 24), Visible = false })
+			UI.sideToggle.Activated:Connect(function() setSideOpen(not S.sideOpen) end)
+			UI.allBtn.Activated:Connect(function() modAct(S.all and "uall" or "all", "") end)
+			UI.invBtn.Activated:Connect(sendInvite)
 
-			local sc = new("ScrollingFrame", { BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(4, 30), Size = UDim2.new(1, -8, 1, -72),
+			local sc = new("ScrollingFrame", { Name = "ChatMessages", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(8, 38), Size = UDim2.new(1, -16, 1, -92),
 				ScrollBarThickness = 3, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y }, main)
-			local list = new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }, sc)
-			new("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2) }, sc)
+			local list = new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, sc)
+			new("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }, sc)
 			UI.sc, UI.list, UI.stick = sc, sc, true
 			list:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 				if UI.stick then sc.CanvasPosition = Vector2.new(0, math.max(0, list.AbsoluteContentSize.Y - sc.AbsoluteSize.Y)) end
@@ -6326,24 +6446,26 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 				UI.stick = (list.AbsoluteContentSize.Y - sc.AbsoluteSize.Y - sc.CanvasPosition.Y) < 30
 			end)
 
-			local reqSc = new("ScrollingFrame", { BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(4, 30), Size = UDim2.new(1, -8, 1, -34),
+			local reqSc = new("ScrollingFrame", { Name = "ChatRequests", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(8, 38), Size = UDim2.new(1, -16, 1, -46),
 				ScrollBarThickness = 3, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false }, main)
-			new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 5) }, reqSc)
-			new("UIPadding", { PaddingRight = UDim.new(0, 4) }, reqSc)
+			new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 7) }, reqSc)
+			new("UIPadding", { PaddingRight = UDim.new(0, 6) }, reqSc)
 			UI.reqSc = reqSc
 
-			local bar = new("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0, 4, 1, -38), Size = UDim2.new(1, -8, 0, 34) }, main)
+			local bar = new("Frame", { Name = "ChatInputBar", BackgroundTransparency = 1, Position = UDim2.new(0, 8, 1, -46), Size = UDim2.new(1, -16, 0, 38) }, main)
 			UI.bar = bar
-			local box = new("TextBox", { BackgroundColor3 = C.card, BorderSizePixel = 0, Size = UDim2.new(1, -62, 1, 0), Font = F, TextSize = 13, TextColor3 = C.text,
+			local box = new("TextBox", { BackgroundColor3 = C.card, BorderSizePixel = 0, Size = UDim2.new(1, -68, 1, 0), Font = F, TextSize = 13, TextColor3 = C.text,
 				PlaceholderColor3 = C.mut, ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left, Text = "", PlaceholderText = "说点什么…（回车发送）" }, bar)
-			corner(box, 8)
-			new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, box)
-			local sendB = btn(bar, "发送", C.acc, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.new(0, 56, 1, 0), TextSize = 13 })
+			corner(box, 10)
+			new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, box)
+			local sendB = btn(bar, "发送", C.acc, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.new(0, 60, 1, 0), TextSize = 13 })
 			UI.box, UI.send = box, sendB
 			local function doSend() local t = box.Text; box.Text = ""; sendText(t) end
 			box.FocusLost:Connect(function(enter) if enter then doSend() end end)
-			sendB.MouseButton1Click:Connect(doSend)
+			sendB.Activated:Connect(doSend)
 
+			Library:Connect(root:GetPropertyChangedSignal("AbsoluteSize"), layoutChat)
+			layoutChat()
 			go("world")
 
 			task.spawn(function()
@@ -6367,15 +6489,7 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 				end
 			end)
 		end
-		local holder = tab:AddCustom({ Height = H, Card = false, Build = function(frame) build(frame) end })
-		if not cfg.Height then   -- 没指定高度时占满整页，输入框不会掉到屏幕外
-			local function fit()
-				local h = tab.Page.AbsoluteSize.Y
-				if h > 0 then holder:SetHeight(math.max(180, h - 20)) end
-			end
-			Library:Connect(tab.Page:GetPropertyChangedSignal("AbsoluteSize"), fit)
-			fit()
-		end
+		tab:AddCustom({ Height = H, Card = false, Build = function(frame) build(frame) end })
 		return tab
 	end
 end
@@ -6408,17 +6522,16 @@ if RUN_DEMO then
 		Name = "收起为灵动岛", ButtonText = "收起", Style = "Soft",
 		Callback = function() Window:Minimize() end,
 	})
-	local demoA = home:AddCollapse({Name = "开关与滑条", Side = "Left"})
-	local demoB = home:AddCollapse({Name = "选择", Side = "Right"})
-	demoA:AddToggle({
+	home:AddSection("示例")
+	home:AddToggle({
 		Name = "自动执行", Description = "演示开关与 Flag", Flag = "AutoRun", Default = false,
 		Callback = function(v) print("[demo] AutoRun", v) end,
 	})
-	demoA:AddSlider({
+	home:AddSlider({
 		Name = "速度", Min = 16, Max = 100, Increment = 1, Default = 16, Flag = "Speed",
 		Callback = function(v) print("[demo] Speed", v) end,
 	})
-	demoB:AddDropdown({
+	home:AddDropdown({
 		Name = "目标", Options = {"最近", "最低血量", "准星最近", "随机"}, Default = "最近", Flag = "Target",
 		Callback = function(v) print("[demo] Target", v) end,
 	})
@@ -6492,4 +6605,40 @@ if RUN_DEMO then
 		end
 	end)
 end
+-- v7 mobile two-column compatibility layer.  No public component signature changes.
+do
+    local Methods = Library.ComponentMethods
+    local function pack(...)
+        return { n = select("#", ...), ... }
+    end
+    local unpackValues = table.unpack or unpack
+    local function wrapAdd(fn)
+        return function(self, cfg, ...)
+            local previous = Library._currentComponent
+            local routeCfg = cfg
+            if type(cfg) == "string" then routeCfg = { Name = cfg, Text = cfg } end
+            Library._currentComponent = routeCfg
+            local result = pack(pcall(fn, self, cfg, ...))
+            Library._currentComponent = previous
+            if not result[1] then error(result[2], 0) end
+            task.defer(function()
+                for router, state in pairs(Library._columnStates or {}) do
+                    if not router.Parent then
+                        Library._columnStates[router] = nil
+                    else
+                        state.pendingLeft = 0
+                        state.pendingRight = 0
+                    end
+                end
+            end)
+            return unpackValues(result, 2, result.n)
+        end
+    end
+    for name, fn in pairs(Methods) do
+        if type(fn) == "function" and string.sub(name, 1, 3) == "Add" then
+            Methods[name] = wrapAdd(fn)
+        end
+    end
+end
+
 return Library
