@@ -969,24 +969,85 @@ local function RunLoader(cfg, alive, onReveal)
     end)
 end
 
--- 图标：nil=线框方块；数字 / rbx...=图片；其他字符串=文字符号。返回 holder, paint(color)
+-- ---------- 图标库（lucide，和 WindUI 用的是同一套：Footagesus/Icons） ----------
+Library.IconUrl = "https://raw.githubusercontent.com/Footagesus/Icons/refs/heads/main/lucide/dist/Icons.lua"
+do
+    local pack, state, waiting = nil, 0, {}
+    -- 异步下载一次；下载失败就一直显示线框方块，不影响界面
+    function Library.OnIcons(fn)
+        if pack then fn(pack) return end
+        if state == 2 then return end
+        waiting[#waiting + 1] = fn
+        if state == 1 then return end
+        state = 1
+        task.spawn(function()
+            local ok, res = pcall(function() return loadstring(game:HttpGet(Library.IconUrl))() end)
+            local list = waiting
+            waiting = {}
+            if ok and type(res) == "table" then
+                pack, state = res, 0
+                for _, f in ipairs(list) do pcall(f, res) end
+            else
+                state = 2
+                warn("[Aurora] 图标库下载失败: " .. tostring(res))
+            end
+        end)
+    end
+end
+
+-- 图标：lucide 名字（"house" / "lucide:house"）、数字 / rbx...=图片、其他字符=文字符号、nil=线框方块
+-- 返回 holder, paint(color)
 function Library.MakeIcon(parent, icon, size)
     local holder = Frm({ Name = "Icon", Size = UDim2.new(0, size, 0, size), BackgroundTransparency = 1, Parent = parent })
-    if icon == nil or icon == "" then
+    local color, apply = WHITE, nil
+    local function paint(c)
+        color = c
+        if apply then apply(c) end
+    end
+    local function image(asset)
+        local img = New("ImageLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Image = asset, Parent = holder })
+        apply = function(c) img.ImageColor3 = c end
+        apply(color)
+    end
+    local function text(str)
+        local t = Txt({ Size = UDim2.new(1, 0, 1, 0), Text = str, TextSize = size - 2, Font = Enum.Font.FredokaOne, Parent = holder })
+        apply = function(c) t.TextColor3 = c end
+        apply(color)
+    end
+    local function square()
         local box = Frm({
-            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+            Name = "Placeholder", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
             Size = UDim2.new(0, size - 5, 0, size - 5), BackgroundTransparency = 1, Parent = holder,
         }, { Corner(4) })
-        local st = Stroke(1.6, 0, WHITE); st.Parent = box
-        return holder, function(c) st.Color = c end
+        local st = Stroke(1.6, 0, color); st.Parent = box
+        apply = function(c) st.Color = c end
+        return box
     end
-    local asset = type(icon) == "number" and ("rbxassetid://" .. icon) or tostring(icon)
-    if asset:match("^rbx") then
-        local img = New("ImageLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Image = asset, Parent = holder })
-        return holder, function(c) img.ImageColor3 = c end
+
+    local str = icon ~= nil and tostring(icon) or ""
+    local name = str:match("^lucide:(.+)$") or str:match("^%l[%l%d%-]+$")
+    if type(icon) == "number" then
+        image("rbxassetid://" .. icon)
+    elseif str:match("^rbx") then
+        image(str)
+    elseif name then
+        local box = square()
+        Library.OnIcons(function(pack)
+            if not holder.Parent then return end
+            local asset = pack[name]
+            if asset then
+                box:Destroy()
+                image(asset)
+            else
+                warn("[Aurora] 没有这个图标: " .. name)
+            end
+        end)
+    elseif str ~= "" then
+        text(str)
+    else
+        square()
     end
-    local t = Txt({ Size = UDim2.new(1, 0, 1, 0), Text = asset, TextSize = size - 2, Font = Enum.Font.FredokaOne, Parent = holder })
-    return holder, function(c) t.TextColor3 = c end
+    return holder, paint
 end
 
 -- ====================================================================
@@ -3632,7 +3693,9 @@ local function AddTab(Window, cfg)
 		Name = "Tab_" .. name, Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1,
 		Text = "", AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = idx, Parent = Window.TabList,
 	})
-	local icon, paintIcon = Library.MakeIcon(btn, cfg.Icon, 16)
+	local BY_NAME = { ["主页"] = "house", ["玩家"] = "users", ["设置"] = "settings", ["聊天"] = "message-circle", ["搜索"] = "search" }
+	local iconName = cfg.Icon or BY_NAME[name] or "layout-grid"
+	local icon, paintIcon = Library.MakeIcon(btn, iconName, 16)
 	icon.AnchorPoint = Vector2.new(0, 0.5)
 	icon.Position = UDim2.new(0, 9, 0.5, 0)
 	paintIcon(U.Tok("Muted"))
@@ -3654,7 +3717,7 @@ local function AddTab(Window, cfg)
 
 	local tab = setmetatable({
 		Name = name, Description = cfg.Description or "",
-		Button = btn, Page = page, BtnText = txt, PaintIcon = paintIcon, Icon = cfg.Icon,
+		Button = btn, Page = page, BtnText = txt, PaintIcon = paintIcon, Icon = iconName,
 		_window = Window, _parent = page, _page = page, _order = 0,
 	}, {__index = Methods})
 	Window.Tabs[#Window.Tabs + 1] = tab
@@ -4338,7 +4401,7 @@ function Methods:AddCollapse(cfg)
 	head:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() fill.BackgroundColor3 = head.BackgroundColor3 end)
 
 	do
-		local icon, paintIcon = Library.MakeIcon(head, cfg.Icon, 16)
+		local icon, paintIcon = Library.MakeIcon(head, cfg.Icon or "box", 16)
 		icon.AnchorPoint = Vector2.new(0, 0.5)
 		icon.Position = UDim2.new(0, 10, 0.5, 0)
 		local cv = New("Color3Value", { Name = "_icon", Parent = head })
@@ -4872,7 +4935,7 @@ local function jump(win, e)
 	end)
 end
 local function buildSearchTab(win, baseAdd)
-	local tab = baseAdd(win, { Name = "搜索", Description = "在所有页面里查找功能" })
+	local tab = baseAdd(win, { Name = "搜索", Icon = "search", Description = "在所有页面里查找功能" })
 	tab._isSearch = true
 	tab.Button.LayoutOrder = 9999
 	local page = tab.Page
@@ -5268,6 +5331,7 @@ function Library:BuildSettings(Window, opts)
 	opts = opts or {}
 	local tab = Window:AddTab({
 		Name = opts.Name or "设置",
+		Icon = opts.Icon or "settings",
 		Description = opts.Description or "外观、界面与配置",
 	})
 	local baseW, baseH = Window.PrefW or 820, Window.PrefH or 500
@@ -5298,7 +5362,7 @@ function Library:BuildSettings(Window, opts)
 	end
 
 	------------------------------------------------ 外观
-	local look = tab:AddCollapse({Name = "外观", Side = "Left"})
+	local look = tab:AddCollapse({Name = "外观", Icon = "palette", Side = "Left"})
 	grid = look:AddThemeGrid({Name = "主题"})
 	picker = look:AddColorPicker({
 		Name = "强调色", Description = "覆盖当前主题的强调色",
@@ -5314,7 +5378,7 @@ function Library:BuildSettings(Window, opts)
 	})
 
 	------------------------------------------------ 界面
-	local ui = tab:AddCollapse({Name = "界面", Side = "Right"})
+	local ui = tab:AddCollapse({Name = "界面", Icon = "monitor", Side = "Right"})
 	lockToggle = ui:AddToggle({
 		Name = "锁定窗口", Description = "锁定后不能拖动与缩放",
 		Default = Window.Locked and true or false,
@@ -5352,7 +5416,7 @@ function Library:BuildSettings(Window, opts)
 	})
 
 	------------------------------------------------ 配置
-	local conf = tab:AddCollapse({Name = "配置", Side = "Right"})
+	local conf = tab:AddCollapse({Name = "配置", Icon = "save", Side = "Right"})
 	nameBox = conf:AddTextbox({
 		Name = "配置名称", Description = "保存或载入时使用", Default = "default",
 		Placeholder = "名称", Width = 130, MaxLength = 24,
@@ -5460,7 +5524,7 @@ function Library:BuildSettings(Window, opts)
 	})
 
 	------------------------------------------------ 高级
-	local adv = tab:AddCollapse({Name = "高级", Side = "Left"})
+	local adv = tab:AddCollapse({Name = "高级", Icon = "wrench", Side = "Left"})
 	adv:AddButton({
 		Name = "恢复默认外观", Description = "主题、强调色、动画速度、界面大小",
 		ButtonText = "恢复", Style = "Soft",
@@ -6223,7 +6287,7 @@ if mine then av.AnchorPoint = Vector2.new(1, 0); av.Position = UDim2.new(1, 0, 0
 		end
 
 		-- ============ 构建界面 ============
-		local tab = Window:AddTab({ Name = cfg.Name or "聊天", Description = "世界频道 · 好友私聊", Search = false })
+		local tab = Window:AddTab({ Name = cfg.Name or "聊天", Icon = cfg.Icon or "message-circle", Description = "世界频道 · 好友私聊", Search = false })
 		UI.tab = tab
 		local function build(frame)
 			local root = new("Frame", { BackgroundColor3 = C.bg, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ClipsDescendants = true }, frame)
